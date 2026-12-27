@@ -960,6 +960,7 @@ async function loadLastResults(opts) {
     else throw new Error('Empty results');
   } catch (e) {
     console.warn('[F1 Pulse] lastResults failed:', e.message);
+    if ($('podium-race-name')) $('podium-race-name').textContent = 'Unavailable';
     hide($('podium-skeleton'));
     show($('podium-error'));
   }
