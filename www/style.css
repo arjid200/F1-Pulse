@@ -105,7 +105,7 @@ body {
 .app-main,
 .app-footer {
   width: 100%;
-  max-width: 430px;
+  max-width: min(100%, 460px);
   position: relative;
   z-index: 1;
 }
@@ -256,7 +256,7 @@ body {
    HEADER — Balanced Formula 1 Brand Lockup
    ════════════════════════════════════════════════════════════ */
 .header {
-  padding: 0 16px;
+  padding: env(safe-area-inset-top, 0px) 16px 0;
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
@@ -405,7 +405,7 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 148px;
+  max-width: clamp(96px, 34vw, 165px);
   line-height: 1.1;
 }
 
@@ -417,7 +417,7 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 140px;
+  max-width: clamp(96px, 34vw, 165px);
   line-height: 1.2;
 }
 
@@ -605,8 +605,8 @@ body {
 .race-card__name {
   font-family: var(--font-display);
   font-weight: 900;
-  font-size: 1.45rem;
-  line-height: 1.12;
+  font-size: clamp(1.18rem, 5.2vw, 1.5rem);
+  line-height: 1.14;
   letter-spacing: -0.3px;
   color: var(--text-primary);
   text-transform: uppercase;
@@ -823,7 +823,7 @@ body {
   display: inline-block;
   font-family: var(--font-mono);
   font-weight: 800;
-  font-size: 2.35rem;
+  font-size: clamp(1.75rem, 8.2vw, 2.5rem);
   line-height: 1;
   letter-spacing: -1px;
   color: var(--text-primary);
@@ -866,12 +866,12 @@ body {
 
 .cd-sep {
   font-family: var(--font-mono);
-  font-size: 2rem;
+  font-size: clamp(1.3rem, 5.5vw, 2rem);
   font-weight: 700;
   color: var(--red);
   opacity: 0.5;
   padding-bottom: 14px;
-  width: 18px;
+  width: clamp(10px, 3.5vw, 18px);
   text-align: center;
   flex-shrink: 0;
 }
@@ -1588,7 +1588,7 @@ body {
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
-  max-width: 430px;
+  max-width: min(100%, 460px);
   z-index: 120;
   display: flex;
   align-items: center;
@@ -1670,7 +1670,7 @@ body {
   bottom: 0;
   transform: translateX(-50%);
   width: 100%;
-  max-width: 430px;
+  max-width: min(100%, 460px);
   max-height: 82dvh;
   z-index: 210;
   background: #0e131f;
@@ -1868,3 +1868,279 @@ body {
 .footer-sep { color: var(--border); }
 
 .hidden { display: none !important; }
+
+/* ════════════════════════════════════════════════════════════
+   REMINDER BELL BUTTON & TOAST
+   ════════════════════════════════════════════════════════════ */
+.session-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remind-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.18s var(--spring-snappy), background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.remind-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--cyan);
+  animation: star-pop 0.38s var(--spring-snappy);
+}
+
+.remind-btn:active {
+  transform: scale(0.88);
+}
+
+.toast {
+  position: fixed;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  padding: 9px 16px;
+  background: rgba(17, 24, 39, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: toast-in 0.28s var(--spring-snappy);
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 14px) scale(0.92); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* ════════════════════════════════════════════════════════════
+   TITLE FIGHT CHART (SVG)
+   ════════════════════════════════════════════════════════════ */
+.title-fight__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.title-fight__title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.9rem;
+  letter-spacing: 1.4px;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.title-fight__chart {
+  width: 100%;
+  height: 145px;
+  position: relative;
+}
+
+.title-fight__chart svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tf-line {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 600;
+  stroke-dashoffset: 600;
+  animation: draw-line 1.1s var(--spring-smooth) forwards;
+}
+
+@keyframes draw-line {
+  to { stroke-dashoffset: 0; }
+}
+
+.title-fight__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.tf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ════════════════════════════════════════════════════════════
+   QUALIFYING TIMES, POSITION DELTA & TEAMMATE H2H
+   ════════════════════════════════════════════════════════════ */
+.delta-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.delta-badge.up {
+  color: var(--green);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.delta-badge.down {
+  color: var(--red);
+  background: rgba(255, 24, 1, 0.14);
+}
+
+.delta-badge.same {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.quali-times {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: var(--text-secondary);
+}
+
+.quali-q {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.h2h-btn {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: var(--cyan);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 6px;
+  padding: 3px 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s var(--spring-snappy), background 0.2s;
+}
+
+.h2h-btn:active {
+  transform: scale(0.92);
+}
+
+.h2h-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.h2h-card {
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.h2h-name {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.h2h-stat {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+
+.h2h-split-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 4px 0 8px;
+}
+
+.h2h-split-a {
+  height: 100%;
+  transition: width 0.6s var(--spring-smooth);
+}
+
+.h2h-split-b {
+  height: 100%;
+  opacity: 0.55;
+  transition: width 0.6s var(--spring-smooth);
+}
+
+/* ════════════════════════════════════════════════════════════
+   ALL-PHONES RESPONSIVE OPTIMIZATION (320px–460px+)
+   ════════════════════════════════════════════════════════════ */
+@media (max-width: 375px) {
+  .app-main { padding: 12px 12px 8px; gap: 12px; }
+  .card { padding: 16px 14px; border-radius: 15px; }
+  .header { padding-left: 12px; padding-right: 12px; }
+  .header__app-name { font-size: 1.15rem; letter-spacing: 1.8px; }
+  .session-time { font-size: 0.61rem; }
+  .nav-item { padding: 6px 12px; font-size: 0.54rem; }
+  .cd-lbl { letter-spacing: 1.5px; }
+  .h2h-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
