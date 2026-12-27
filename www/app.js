@@ -144,6 +144,67 @@ function hexToRgba(hex, alpha) {
 }
 
 /* ═══════════════════════════════════════════
+   Motion Helpers (Framer Motion / Anime.js style)
+   ═══════════════════════════════════════════ */
+function moveSlidingIndicator(containerEl, indicatorEl, activeEl) {
+  if (!containerEl || !indicatorEl || !activeEl) return;
+  const w = activeEl.offsetWidth;
+  if (!w) return;
+  const x = activeEl.offsetLeft - 3;
+  indicatorEl.style.width = `${w}px`;
+  indicatorEl.style.transform = `translateX(${Math.max(0, x)}px)`;
+}
+
+function moveNavIndicator(activeBtn) {
+  const nav = $('bottom-nav');
+  const ind = $('nav-indicator');
+  if (!nav || !ind || !activeBtn || !activeBtn.offsetWidth) return;
+  ind.style.width = `${activeBtn.offsetWidth}px`;
+  ind.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+}
+
+function syncAllIndicators() {
+  moveSlidingIndicator($('standings-seg'), $('seg-indicator'), document.querySelector('#standings-seg .seg-btn.active'));
+  moveSlidingIndicator($('schedule-filters'), $('filter-indicator'), document.querySelector('#schedule-filters .filter-pill.active'));
+  moveNavIndicator(document.querySelector('#bottom-nav .nav-item.active'));
+}
+
+function animateCountUp(el, targetVal, duration = 620) {
+  if (!el) return;
+  const end = Number(targetVal);
+  if (isNaN(end) || typeof requestAnimationFrame !== 'function') {
+    el.textContent = String(targetVal);
+    return;
+  }
+  const start = performance.now();
+  function frame(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    el.textContent = String(Math.round(end * eased));
+    if (t < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+function staggerAnimate(elements, { delayStep = 40, duration = 360, y = 12 } = {}) {
+  elements.forEach((el, i) => {
+    if (typeof el.animate !== 'function') return;
+    el.animate(
+      [
+        { opacity: 0, transform: `translateY(${y}px) scale(0.98)` },
+        { opacity: 1, transform: 'translateY(0) scale(1)' }
+      ],
+      {
+        duration,
+        delay: Math.min(i, 12) * delayStep,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both',
+      }
+    );
+  });
+}
+
+/* ═══════════════════════════════════════════
    Offline Cache Layer (localStorage)
    ═══════════════════════════════════════════ */
 function readCacheStore() {
@@ -484,7 +545,7 @@ function buildSessionRows(race) {
   sessionList.sort((a, b) => a.startMs - b.startMs);
 
   let html = '';
-  sessionList.forEach(s => {
+  sessionList.forEach((s, idx) => {
     let rowClass = 'session-row';
     if (s.isRace) rowClass += ' session-row--race';
     if (s.isPast) rowClass += ' session-row--past';
@@ -498,7 +559,7 @@ function buildSessionRows(race) {
       : '';
 
     html += `
-      <div class="${rowClass}">
+      <div class="${rowClass}" style="animation-delay:${(idx * 0.045).toFixed(3)}s">
         <div class="session-row__top">
           <div class="session-info">
             <span class="session-label">${escHTML(s.label)}</span>
@@ -619,6 +680,7 @@ function renderPodium(race) {
   hide($('podium-error'));
   show(podiumGrid);
   show(btn);
+  staggerAnimate(Array.from(podiumGrid.children), { delayStep: 65, duration: 400, y: 14 });
 }
 
 function openResultsDrawer() {
@@ -658,6 +720,7 @@ function openResultsDrawer() {
   });
 
   openDrawer();
+  staggerAnimate(Array.from(body.children), { delayStep: 26, duration: 320, y: 10 });
 }
 
 /* ═══════════════════════════════════════════
@@ -763,10 +826,14 @@ function renderStandings() {
   hide($('standings-skeleton'));
   show(list);
 
-  // Trigger smooth width animation for points bars
+  // Trigger smooth width animation for points bars + number count-up
   requestAnimationFrame(() => {
     list.querySelectorAll('.pts-bar-fill').forEach(bar => {
       bar.style.width = `${bar.getAttribute('data-target')}%`;
+    });
+    list.querySelectorAll('.driver-pts-val').forEach((valEl, idx) => {
+      const targetPts = visible[idx]?.points ?? '0';
+      animateCountUp(valEl, targetPts, 620);
     });
   });
 
@@ -837,6 +904,7 @@ function renderCalendar() {
 
   hide($('schedule-skeleton'));
   show(container);
+  staggerAnimate(Array.from(container.children), { delayStep: 28, duration: 340, y: 10 });
 }
 
 function openRacePreviewDrawer(race) {
@@ -848,6 +916,7 @@ function openRacePreviewDrawer(race) {
   const { html } = buildSessionRows(race);
   body.innerHTML = `<div class="session-schedule" style="margin-top:0;border-top:none;padding-top:0;">${html}</div>`;
   openDrawer();
+  staggerAnimate(Array.from(body.children), { delayStep: 26, duration: 320, y: 10 });
 }
 
 /* ═══════════════════════════════════════════
@@ -871,7 +940,9 @@ function switchTab(tabName) {
     const active = btn.getAttribute('data-tab') === tabName;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
+    if (active) moveNavIndicator(btn);
   });
+  requestAnimationFrame(syncAllIndicators);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1047,6 +1118,7 @@ function bindEvents() {
         b.classList.toggle('active', active);
         b.setAttribute('aria-selected', String(active));
       });
+      moveSlidingIndicator($('standings-seg'), $('seg-indicator'), btn);
       renderStandings();
     });
   });
@@ -1064,6 +1136,7 @@ function bindEvents() {
       document.querySelectorAll('#schedule-filters .filter-pill').forEach(b => {
         b.classList.toggle('active', b === btn);
       });
+      moveSlidingIndicator($('schedule-filters'), $('filter-indicator'), btn);
       renderCalendar();
     });
   });
@@ -1083,6 +1156,8 @@ function init() {
   setupPullToRefresh();
   runLightsOutIntro();
   loadAllData();
+  requestAnimationFrame(syncAllIndicators);
+  window.addEventListener('resize', syncAllIndicators);
 }
 
 document.readyState === 'loading'
