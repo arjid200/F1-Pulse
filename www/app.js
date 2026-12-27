@@ -1,30 +1,46 @@
 /**
- * F1 Pulse — app.js v4.2
+ * F1 Pulse — app.js v5.0
  *
- * FIXED: Auto-detect user timezone with bulletproof IST (Indian Standard Time) support
- * FIXED: Session times normalized to UTC before localized conversion
- * FIXED: Header layout alignment & live status indicators
- * FIXED: Strict XSS sanitization & clean UTF-8 encoding
- * USES:  api.jolpi.ca (Ergast-compatible, free, no-auth)
+ * Animations:
+ *   1. 5-Red-Lights "Lights Out" launch gantry + final-hour mini gantry
+ *   2. Flip / roll digit transitions on the countdown
+ *   3. Animated team-colored points bars relative to P1
+ *   4. Pull-to-refresh with F1 telemetry spinner
+ *   5. Interactive card press & smooth tab transitions
+ *   6. Live session progress bar
+ *
+ * Features:
+ *   1. Full Driver & Constructor standings (Top 5 / Full Grid toggle)
+ *   2. Full Season Calendar with filters & tap-to-preview weekend schedule
+ *   3. Last Race Podium card + slide-up Full Results drawer
+ *   4. Gap-to-Leader & expandable driver/team season stats
+ *   5. Favorite Driver/Team highlight + ambient glow tinting
+ *   7. Offline localStorage cache + Local / Track / UTC timezone switcher
  */
 
 'use strict';
 
 /* ═══════════════════════════════════════════
-   Constants
+   Constants & Endpoints
    ═══════════════════════════════════════════ */
 const BASE       = 'https://api.jolpi.ca/ergast/f1';
 const HEADERS    = { 'Accept': 'application/json' };
 const TIMEOUT_MS = 12_000;
+const CACHE_KEY  = 'f1pulse_cache_v1';
+const FAV_KEY    = 'f1pulse_fav_v1';
+const TZ_KEY     = 'f1pulse_tz_mode_v1';
 
 const URLS = {
-  next:      `${BASE}/current/next.json`,
-  last:      `${BASE}/current/last.json`,
-  standings: `${BASE}/current/driverStandings.json`,
+  next:         `${BASE}/current/next.json`,
+  last:         `${BASE}/current/last.json`,
+  lastResults:  `${BASE}/current/last/results.json`,
+  standings:    `${BASE}/current/driverStandings.json`,
+  constructors: `${BASE}/current/constructorStandings.json`,
+  calendar:     `${BASE}/current.json`,
 };
 
 /* ═══════════════════════════════════════════
-   Team → accent colour
+   Team Colours & Circuit Track Timezones
    ═══════════════════════════════════════════ */
 const TEAM_COLOURS = {
   'mercedes':        '#27F4D2',
@@ -38,11 +54,39 @@ const TEAM_COLOURS = {
   'kick sauber':     '#52E252',
   'sauber':          '#52E252',
   'alfa romeo':      '#52E252',
+  'audi':            '#D00000',
   'rb':              '#6692FF',
   'alphatauri':      '#6692FF',
   'racing bulls':    '#6692FF',
   'visa cash app rb':'#6692FF',
   'cadillac':        '#CC0000',
+};
+
+const CIRCUIT_TIMEZONES = {
+  albert_park:   'Australia/Melbourne',
+  shanghai:      'Asia/Shanghai',
+  suzuka:        'Asia/Tokyo',
+  bahrain:       'Asia/Bahrain',
+  jeddah:        'Asia/Riyadh',
+  miami:         'America/New_York',
+  imola:         'Europe/Rome',
+  monaco:        'Europe/Monaco',
+  catalunya:     'Europe/Madrid',
+  villeneuve:    'America/Toronto',
+  red_bull_ring: 'Europe/Vienna',
+  silverstone:   'Europe/London',
+  spa:           'Europe/Brussels',
+  hungaroring:   'Europe/Budapest',
+  zandvoort:     'Europe/Amsterdam',
+  monza:         'Europe/Rome',
+  baku:          'Asia/Baku',
+  marina_bay:    'Asia/Singapore',
+  americas:      'America/Chicago',
+  rodriguez:     'America/Mexico_City',
+  interlagos:    'America/Sao_Paulo',
+  vegas:         'America/Los_Angeles',
+  losail:        'Asia/Qatar',
+  yas_marina:    'Asia/Dubai',
 };
 
 function teamColour(name) {
@@ -55,7 +99,25 @@ function teamColour(name) {
 }
 
 /* ═══════════════════════════════════════════
-   Utility & DOM
+   App State
+   ═══════════════════════════════════════════ */
+const state = {
+  race: null,
+  isNextRace: true,
+  drivers: [],
+  constructors: [],
+  calendar: [],
+  lastResultsRace: null,
+  standingsMode: 'drivers',
+  showAllStandings: false,
+  scheduleFilter: 'all',
+  tzMode: localStorage.getItem(TZ_KEY) || 'local', // 'local' | 'track' | 'utc'
+  favorite: loadFavorite(),
+  usedCache: false,
+};
+
+/* ═══════════════════════════════════════════
+   DOM & Security Utilities
    ═══════════════════════════════════════════ */
 const $   = id => document.getElementById(id);
 const pad = n  => String(n).padStart(2, '0');
@@ -72,13 +134,57 @@ function escHTML(s) {
     .replace(/'/g, '&#39;');
 }
 
-async function apiFetch(url, ms = TIMEOUT_MS) {
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || '').replace('#', '');
+  if (clean.length !== 6) return `rgba(255, 24, 1, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/* ═══════════════════════════════════════════
+   Offline Cache Layer (localStorage)
+   ═══════════════════════════════════════════ */
+function readCacheStore() {
+  try {
+    return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function writeCacheEntry(key, data) {
+  try {
+    const store = readCacheStore();
+    store[key] = { ts: Date.now(), data };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+function readCacheEntry(key) {
+  const store = readCacheStore();
+  return store[key]?.data ?? null;
+}
+
+async function apiFetch(url, cacheKey, { bypassCache = false, ms = TIMEOUT_MS } = {}) {
   const ctrl = new AbortController();
   const tid  = setTimeout(() => ctrl.abort(), ms);
   try {
     const res = await fetch(url, { signal: ctrl.signal, headers: HEADERS });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const json = await res.json();
+    if (cacheKey) writeCacheEntry(cacheKey, json);
+    return { data: json, fromCache: false };
+  } catch (err) {
+    if (!bypassCache && cacheKey) {
+      const cached = readCacheEntry(cacheKey);
+      if (cached) {
+        state.usedCache = true;
+        return { data: cached, fromCache: true };
+      }
+    }
+    throw err;
   } finally {
     clearTimeout(tid);
   }
@@ -87,32 +193,30 @@ async function apiFetch(url, ms = TIMEOUT_MS) {
 /* ═══════════════════════════════════════════
    Timezone & Localization Engine
    ═══════════════════════════════════════════ */
-
-/**
- * Detects the user's timezone reliably.
- * Accurately maps Indian Standard Time (IST, UTC+05:30).
- */
-function getUserTimeZone() {
+function getDeviceTimeZone() {
   try {
     const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (resolved && resolved !== 'UTC') return resolved;
   } catch {}
-  // Check timezone offset (-330 minutes = UTC+05:30)
-  const offset = new Date().getTimezoneOffset();
-  if (offset === -330) return 'Asia/Kolkata';
-  return 'UTC';
+  return new Date().getTimezoneOffset() === -330 ? 'Asia/Kolkata' : 'UTC';
 }
 
-const USER_TZ = getUserTimeZone();
+const DEVICE_TZ = getDeviceTimeZone();
 
-/**
- * Returns a human-friendly timezone code (e.g., "IST", "EST", "BST", "JST").
- */
+function getTrackTimeZone(race) {
+  const cid = race?.Circuit?.circuitId;
+  return (cid && CIRCUIT_TIMEZONES[cid]) || DEVICE_TZ;
+}
+
+function getActiveTimeZone(raceOverride = state.race) {
+  if (state.tzMode === 'utc') return 'UTC';
+  if (state.tzMode === 'track') return getTrackTimeZone(raceOverride);
+  return DEVICE_TZ;
+}
+
 function getTimeZoneCode(date, tz) {
-  // Guarantee IST display for India
-  if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' || new Date().getTimezoneOffset() === -330) {
-    return 'IST';
-  }
+  if (tz === 'UTC') return 'UTC';
+  if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta') return 'IST';
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: tz,
@@ -127,87 +231,154 @@ function getTimeZoneCode(date, tz) {
   return tz || 'UTC';
 }
 
-/**
- * Ensures date and time strings from Ergast/Jolpica are parsed as true UTC.
- */
 function normalizeToUTC(dateStr, timeStr) {
   if (!dateStr) return null;
   if (!timeStr) return `${dateStr}T00:00:00Z`;
   const cleanTime = timeStr.trim();
-  if (/Z|[+-]\d{2}:\d{2}$/i.test(cleanTime)) {
-    return `${dateStr}T${cleanTime}`;
-  }
+  if (/Z|[+-]\d{2}:\d{2}$/i.test(cleanTime)) return `${dateStr}T${cleanTime}`;
   return `${dateStr}T${cleanTime}Z`;
 }
 
-/**
- * Formats session date and time: e.g. "Sun, 22 Nov · 09:30 AM IST"
- */
-function formatSessionDateTime(isoStr) {
+function formatSessionDateTime(isoStr, raceOverride = state.race) {
   if (!isoStr) return 'Time TBC';
   const d = new Date(isoStr);
   if (isNaN(d.getTime())) return 'Time TBC';
 
-  const tzCode = getTimeZoneCode(d, USER_TZ);
+  const tz = getActiveTimeZone(raceOverride);
+  const tzCode = getTimeZoneCode(d, tz);
 
-  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: USER_TZ }).format(d);
-  const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: USER_TZ }).format(d);
-  const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: USER_TZ }).format(d);
-
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: tz }).format(d);
+  const day     = new Intl.DateTimeFormat('en-GB', { day: 'numeric', timeZone: tz }).format(d);
+  const month   = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: tz }).format(d);
   const timeStr = new Intl.DateTimeFormat('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-    timeZone: USER_TZ,
+    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: tz,
   }).format(d);
 
   return `${weekday}, ${day} ${month} · ${timeStr} ${tzCode}`;
 }
 
-/**
- * Formats date for countdown status: e.g. "Sunday, 22 November 2026"
- */
-function formatLongDate(isoStr) {
+function formatShortDate(isoStr, raceOverride = state.race) {
   if (!isoStr) return '—';
   const d = new Date(isoStr);
   if (isNaN(d.getTime())) return '—';
+  const tz = getActiveTimeZone(raceOverride);
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'short', timeZone: tz,
+  }).format(d);
+}
+
+function formatLongDate(isoStr, raceOverride = state.race) {
+  if (!isoStr) return '—';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '—';
+  const tz = getActiveTimeZone(raceOverride);
   return d.toLocaleDateString(undefined, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: USER_TZ,
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: tz,
   });
+}
+
+function cycleTimezoneMode() {
+  const order = ['local', 'track', 'utc'];
+  const nextIdx = (order.indexOf(state.tzMode) + 1) % order.length;
+  state.tzMode = order[nextIdx];
+  try { localStorage.setItem(TZ_KEY, state.tzMode); } catch {}
+
+  if (state.race) renderRace(state.race, state.isNextRace);
+  if (state.calendar.length) renderCalendar();
+  updateFooterTimestamp();
+}
+
+/* ═══════════════════════════════════════════
+   Favorite Driver / Team Highlighting
+   ═══════════════════════════════════════════ */
+function loadFavorite() {
+  try {
+    return JSON.parse(localStorage.getItem(FAV_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function saveFavorite(fav) {
+  state.favorite = fav;
+  try {
+    if (fav) localStorage.setItem(FAV_KEY, JSON.stringify(fav));
+    else localStorage.removeItem(FAV_KEY);
+  } catch {}
+  applyFavoriteTheme();
+  renderStandings();
+}
+
+function applyFavoriteTheme() {
+  const root = document.documentElement;
+  const banner = $('fav-banner');
+  const bannerText = $('fav-banner-text');
+
+  if (state.favorite && state.favorite.color) {
+    root.style.setProperty('--fav-glow', hexToRgba(state.favorite.color, 0.24));
+    if (banner && bannerText) {
+      bannerText.textContent = `Highlighting ${state.favorite.name}`;
+      show(banner);
+    }
+  } else {
+    root.style.setProperty('--fav-glow', 'rgba(255, 24, 1, 0.25)');
+    hide(banner);
+  }
+}
+
+/* ═══════════════════════════════════════════
+   Animation 1: 5-Red-Lights Launch Sequence
+   ═══════════════════════════════════════════ */
+function runLightsOutIntro() {
+  const overlay = $('lights-overlay');
+  const pods = document.querySelectorAll('#lights-pods .light-pod');
+  const caption = $('lights-caption');
+  if (!overlay || !pods.length) return;
+
+  const dismiss = () => overlay.classList.add('lights-out');
+  overlay.addEventListener('click', dismiss, { once: true });
+
+  pods.forEach((pod, idx) => {
+    setTimeout(() => pod.classList.add('on'), 180 + idx * 240);
+  });
+
+  setTimeout(() => {
+    pods.forEach(pod => pod.classList.remove('on'));
+    if (caption) caption.textContent = 'LIGHTS OUT AND AWAY WE GO!';
+  }, 1620);
+
+  setTimeout(dismiss, 2050);
 }
 
 /* ═══════════════════════════════════════════
    Sync Status Manager
    ═══════════════════════════════════════════ */
-function setSyncStatus(state, labelText) {
+function setSyncStatus(status, labelText) {
   const dot   = $('sync-dot');
   const label = $('sync-label');
   if (!dot || !label) return;
 
   dot.className = 'sync-dot';
-  if (state === 'connecting') {
-    dot.classList.add('connecting');
-    label.textContent = labelText ?? 'SYNCING…';
-  } else if (state === 'synced') {
-    dot.classList.add('synced');
-    label.textContent = labelText ?? 'SYNCED';
-  } else if (state === 'live') {
-    dot.classList.add('live');
-    label.textContent = labelText ?? 'RACE LIVE';
-  } else if (state === 'offline') {
-    dot.classList.add('offline');
-    label.textContent = labelText ?? 'OFFLINE';
-  }
+  dot.classList.add(status);
+  label.textContent = labelText;
 }
 
 /* ═══════════════════════════════════════════
-   Countdown Engine
+   Animation 2: Flip / Roll Countdown Engine
    ═══════════════════════════════════════════ */
 let _cdInt = null;
+const _prevDigits = { days: null, hours: null, mins: null, secs: null };
+
+function updateFlipDigit(el, key, value) {
+  if (!el) return;
+  if (_prevDigits[key] !== value) {
+    _prevDigits[key] = value;
+    el.textContent = value;
+    el.classList.remove('flip');
+    void el.offsetWidth;
+    el.classList.add('flip');
+  }
+}
 
 function startCountdown(raceISO) {
   if (_cdInt) {
@@ -215,26 +386,27 @@ function startCountdown(raceISO) {
     _cdInt = null;
   }
 
-  const target = new Date(raceISO).getTime();
-  const grid   = $('countdown-grid');
-  const loader = $('cd-skeleton');
-  const live   = $('race-live');
-  const local  = $('cd-local-time');
-  const secsEl = $('cd-secs');
+  const target      = new Date(raceISO).getTime();
+  const grid        = $('countdown-grid');
+  const loader      = $('cd-skeleton');
+  const live        = $('race-live');
+  const local       = $('cd-local-time');
+  const miniGantry  = $('mini-gantry');
 
   hide(loader);
+  hide(live);
 
   function tick() {
-    const now = Date.now();
+    const now  = Date.now();
     const diff = target - now;
 
-    // Race has started (lasts ~2 hours)
     if (diff <= 0) {
       const raceFinished = diff < -2 * 60 * 60 * 1000;
       clearInterval(_cdInt);
       _cdInt = null;
       hide(grid);
       hide(local);
+      hide(miniGantry);
 
       if (!raceFinished) {
         live.innerHTML = `<span>🏁</span><span>RACE IN PROGRESS</span><span>🏁</span>`;
@@ -247,11 +419,15 @@ function startCountdown(raceISO) {
       return;
     }
 
+    // Show 5-red-lights mini gantry in the final hour
+    if (diff <= 3600 * 1000) show(miniGantry);
+    else hide(miniGantry);
+
     const s = Math.floor(diff / 1000);
-    $('cd-days').textContent  = pad(Math.floor(s / 86400));
-    $('cd-hours').textContent = pad(Math.floor((s % 86400) / 3600));
-    $('cd-mins').textContent  = pad(Math.floor((s % 3600) / 60));
-    secsEl.textContent        = pad(s % 60);
+    updateFlipDigit($('cd-days'),  'days',  pad(Math.floor(s / 86400)));
+    updateFlipDigit($('cd-hours'), 'hours', pad(Math.floor((s % 86400) / 3600)));
+    updateFlipDigit($('cd-mins'),  'mins',  pad(Math.floor((s % 3600) / 60)));
+    updateFlipDigit($('cd-secs'),  'secs',  pad(s % 60));
 
     show(grid);
   }
@@ -261,17 +437,17 @@ function startCountdown(raceISO) {
 }
 
 /* ═══════════════════════════════════════════
-   Weekend Schedule Builder
+   Weekend Schedule Builder + Live Progress Bar
    ═══════════════════════════════════════════ */
 function buildSessionRows(race) {
   const sessionDefs = [
-    { key: 'FirstPractice',    label: 'FP1', durationHr: 1.0 },
-    { key: 'SecondPractice',   label: 'FP2', durationHr: 1.0 },
-    { key: 'ThirdPractice',    label: 'FP3', durationHr: 1.0 },
+    { key: 'FirstPractice',    label: 'FP1',          durationHr: 1.0 },
+    { key: 'SecondPractice',   label: 'FP2',          durationHr: 1.0 },
+    { key: 'ThirdPractice',    label: 'FP3',          durationHr: 1.0 },
     { key: 'SprintQualifying', label: 'Sprint Quali', durationHr: 0.75 },
-    { key: 'Sprint',           label: 'Sprint', durationHr: 1.0 },
-    { key: 'Qualifying',       label: 'Qualifying', durationHr: 1.25 },
-    { key: null,               label: 'Grand Prix', date: race.date, time: race.time, durationHr: 2.0 },
+    { key: 'Sprint',           label: 'Sprint',       durationHr: 1.0 },
+    { key: 'Qualifying',       label: 'Qualifying',   durationHr: 1.25 },
+    { key: null,               label: 'Grand Prix',   date: race.date, time: race.time, durationHr: 2.0 },
   ];
 
   const now = Date.now();
@@ -284,27 +460,27 @@ function buildSessionRows(race) {
     const time = src?.time ?? t;
     if (!date) return;
 
-    const iso = normalizeToUTC(date, time);
+    const iso     = normalizeToUTC(date, time);
     const startMs = new Date(iso).getTime();
-    const endMs = startMs + durationHr * 3600 * 1000;
-    const isPast = now > endMs;
-    const isLive = now >= startMs && now <= endMs;
-    const isRace = label === 'Grand Prix';
+    const endMs   = startMs + durationHr * 3600 * 1000;
+    const isPast  = now > endMs;
+    const isLive  = now >= startMs && now <= endMs;
+    const isRace  = label === 'Grand Prix';
+    const pct     = isLive ? Math.min(100, Math.max(4, Math.round(((now - startMs) / (endMs - startMs)) * 100))) : 0;
 
     if (isLive) anyLive = true;
 
     sessionList.push({
       label,
-      iso,
       startMs,
       isRace,
       isPast,
       isLive,
-      localStr: formatSessionDateTime(iso),
+      pct,
+      localStr: formatSessionDateTime(iso, race),
     });
   });
 
-  // Sort sessions chronologically
   sessionList.sort((a, b) => a.startMs - b.startMs);
 
   let html = '';
@@ -315,14 +491,22 @@ function buildSessionRows(race) {
     if (s.isLive) rowClass += ' session-row--live';
 
     const liveBadge = s.isLive ? '<span class="session-live-pill">LIVE NOW</span>' : '';
+    const progressBar = s.isLive
+      ? `<div class="session-progress" aria-label="Session progress ${s.pct}%">
+           <div class="session-progress__fill" style="width:${s.pct}%"></div>
+         </div>`
+      : '';
 
     html += `
       <div class="${rowClass}">
-        <div class="session-info">
-          <span class="session-label">${escHTML(s.label)}</span>
-          ${liveBadge}
+        <div class="session-row__top">
+          <div class="session-info">
+            <span class="session-label">${escHTML(s.label)}</span>
+            ${liveBadge}
+          </div>
+          <span class="session-time">${escHTML(s.localStr)}</span>
         </div>
-        <span class="session-time">${escHTML(s.localStr)}</span>
+        ${progressBar}
       </div>`;
   });
 
@@ -333,43 +517,44 @@ function buildSessionRows(race) {
    Render: Race Card
    ═══════════════════════════════════════════ */
 function renderRace(race, isNext) {
+  state.race = race;
+  state.isNextRace = isNext;
   const raceISO = normalizeToUTC(race.date, race.time);
 
-  // Header Circuit Info
   $('hdr-country').textContent = race.Circuit?.Location?.country ?? '—';
   $('hdr-circuit').textContent = race.Circuit?.circuitName       ?? '—';
 
-  // Race Card Meta
   $('race-label').textContent   = isNext ? 'NEXT RACE' : 'LAST RACE';
   $('race-round').textContent   = `RD ${pad(race.round ?? 0)}`;
   $('race-name').textContent    = (race.raceName ?? '—').toUpperCase();
   $('chip-circuit').textContent = race.Circuit?.circuitName ?? '—';
   $('chip-country').textContent = race.Circuit?.Location?.country ?? '—';
 
-  // Weekend session schedule
   const schedEl = $('session-schedule');
   const { html, anyLive } = buildSessionRows(race);
   if (schedEl) schedEl.innerHTML = html;
 
   hide($('race-skeleton'));
+  hide($('race-error'));
   show($('race-content'));
 
-  // Countdown & Timezone Details
-  $('cd-local-text').textContent = formatSessionDateTime(raceISO);
-  $('cd-status').textContent     = formatLongDate(raceISO);
+  $('cd-local-text').textContent = formatSessionDateTime(raceISO, race);
+  $('cd-status').textContent     = formatLongDate(raceISO, race);
 
-  // Timezone indicator badge
-  const tzBadge = $('tz-badge');
-  if (tzBadge) {
-    const tzCode = getTimeZoneCode(new Date(raceISO), USER_TZ);
-    tzBadge.textContent = tzCode;
-    tzBadge.title = `Auto-detected timezone: ${USER_TZ}`;
-  }
+  const tzCode = getTimeZoneCode(new Date(raceISO), getActiveTimeZone(race));
+  const tzText = $('tz-badge-text');
+  const tzModeTag = $('tz-mode-tag');
+  if (tzText) tzText.textContent = tzCode;
+  if (tzModeTag) tzModeTag.textContent = state.tzMode.toUpperCase();
 
-  // Update Header Sync Status
+  const schedTzText = $('sched-tz-text');
+  if (schedTzText) schedTzText.textContent = `${tzCode} · ${state.tzMode.toUpperCase()}`;
+
   const season = race.season ?? '2026';
   if (anyLive) {
     setSyncStatus('live', 'SESSION LIVE');
+  } else if (state.usedCache) {
+    setSyncStatus('offline', 'CACHED');
   } else {
     setSyncStatus('synced', `${season} · SYNCED`);
   }
@@ -381,6 +566,7 @@ function renderRace(race, isNext) {
     hide($('cd-skeleton'));
     hide($('countdown-grid'));
     hide($('cd-local-time'));
+    hide($('mini-gantry'));
     const b = $('race-live');
     b.innerHTML = `<span>🏁</span><span>SEASON CONCLUDED — ${escHTML(race.season ?? '')}</span><span>🏁</span>`;
     show(b);
@@ -388,124 +574,514 @@ function renderRace(race, isNext) {
 }
 
 /* ═══════════════════════════════════════════
-   Render: Standings
+   Render: Last Race Podium & Full Results Drawer
    ═══════════════════════════════════════════ */
-function renderStandings(entries) {
+function renderPodium(race) {
+  state.lastResultsRace = race;
+  const results = race?.Results ?? [];
+  const podiumGrid = $('podium-grid');
+  const raceNameEl = $('podium-race-name');
+  const btn = $('open-results-btn');
+
+  if (!results.length || !podiumGrid) {
+    hide($('podium-skeleton'));
+    show($('podium-error'));
+    return;
+  }
+
+  if (raceNameEl) raceNameEl.textContent = `${race.raceName} · Rd ${pad(race.round ?? 0)}`;
+  podiumGrid.innerHTML = '';
+
+  results.slice(0, 3).forEach(r => {
+    const accent = teamColour(r.Constructor?.name) ?? 'var(--team-default)';
+    const name   = `${r.Driver?.givenName ?? ''} ${r.Driver?.familyName ?? ''}`.trim();
+    const team   = r.Constructor?.name ?? '—';
+    const time   = r.Time?.time ?? r.status ?? '—';
+    const hasFL  = r.FastestLap?.rank === '1';
+
+    const row = document.createElement('div');
+    row.className = 'podium-row';
+    row.setAttribute('data-pos', r.position);
+    row.style.setProperty('--accent', accent);
+
+    row.innerHTML = `
+      <span class="podium-medal">P${escHTML(r.position)}</span>
+      <div class="podium-driver">
+        <div class="podium-driver__name">${escHTML(name)}${hasFL ? '<span class="fl-badge">FL</span>' : ''}</div>
+        <div class="podium-driver__team">${escHTML(team)}</div>
+      </div>
+      <span class="podium-time">${escHTML(time)}</span>`;
+
+    podiumGrid.appendChild(row);
+  });
+
+  hide($('podium-skeleton'));
+  hide($('podium-error'));
+  show(podiumGrid);
+  show(btn);
+}
+
+function openResultsDrawer() {
+  const race = state.lastResultsRace;
+  if (!race) return;
+
+  const results = race.Results ?? [];
+  $('drawer-eyebrow').textContent = `ROUND ${pad(race.round ?? 0)} CLASSIFICATION`;
+  $('drawer-title').textContent   = race.raceName ?? 'Race Results';
+  $('drawer-subtitle').textContent = `${race.Circuit?.circuitName ?? ''} · ${formatLongDate(normalizeToUTC(race.date, race.time), race)}`;
+
+  const body = $('drawer-body');
+  body.innerHTML = '';
+
+  results.forEach(r => {
+    const accent = teamColour(r.Constructor?.name) ?? 'var(--team-default)';
+    const name   = `${r.Driver?.givenName ?? ''} ${r.Driver?.familyName ?? ''}`.trim();
+    const team   = r.Constructor?.name ?? '—';
+    const time   = r.Time?.time ?? r.status ?? '—';
+    const pts    = Number(r.points) > 0 ? `+${r.points} pts` : '0 pts';
+    const hasFL  = r.FastestLap?.rank === '1';
+
+    const div = document.createElement('div');
+    div.className = 'result-row';
+    div.style.borderLeft = `3px solid ${accent}`;
+    div.innerHTML = `
+      <span class="result-pos">${escHTML(r.position)}</span>
+      <div class="result-info">
+        <div class="result-name">${escHTML(name)}${hasFL ? '<span class="fl-badge">FL</span>' : ''}</div>
+        <div class="result-team">${escHTML(team)} · Grid P${escHTML(r.grid ?? '—')}</div>
+      </div>
+      <div class="result-meta">
+        <div>${escHTML(time)}</div>
+        <div>${escHTML(pts)}</div>
+      </div>`;
+    body.appendChild(div);
+  });
+
+  openDrawer();
+}
+
+/* ═══════════════════════════════════════════
+   Render: Standings (Drivers & Constructors)
+   ═══════════════════════════════════════════ */
+function renderStandings() {
   const list = $('standings-list');
+  const toggleBtn = $('standings-toggle-btn');
+  const heading = $('standings-heading');
+  if (!list) return;
+
+  const isDrivers = state.standingsMode === 'drivers';
+  const source = isDrivers ? state.drivers : state.constructors;
+
+  if (heading) heading.textContent = isDrivers ? 'DRIVER STANDINGS' : 'CONSTRUCTOR STANDINGS';
+
+  if (!source.length) {
+    hide($('standings-skeleton'));
+    hide(list);
+    hide(toggleBtn);
+    show($('standings-error'));
+    return;
+  }
+
+  hide($('standings-error'));
   list.innerHTML = '';
 
-  entries.slice(0, 5).forEach((e, i) => {
-    const accent = teamColour(e.Constructors?.[0]?.name) ?? 'var(--team-default)';
-    const name   = `${e.Driver?.givenName ?? ''} ${e.Driver?.familyName ?? ''}`.trim();
-    const team   = e.Constructors?.[0]?.name ?? '—';
+  const p1Pts = Math.max(1, Number(source[0]?.points ?? 1));
+  const limit = state.showAllStandings ? source.length : 5;
+  const visible = source.slice(0, limit);
+
+  visible.forEach((entry, i) => {
+    const pts = Number(entry.points ?? 0);
+    const gap = i === 0 && entry.position === '1' ? 'LEADER' : `-${p1Pts - pts} pts`;
+    const pct = Math.min(100, Math.max(4, Math.round((pts / p1Pts) * 100)));
+
+    let id, title, subtitle, accent, statsHtml;
+
+    if (isDrivers) {
+      id       = entry.Driver?.driverId ?? entry.position;
+      title    = `${entry.Driver?.givenName ?? ''} ${entry.Driver?.familyName ?? ''}`.trim();
+      subtitle = entry.Constructors?.[0]?.name ?? '—';
+      accent   = teamColour(subtitle) ?? 'var(--team-default)';
+      statsHtml = `
+        <div class="stat-cell"><span class="stat-cell__lbl">Wins</span><span class="stat-cell__val">${escHTML(entry.wins ?? '0')}</span></div>
+        <div class="stat-cell"><span class="stat-cell__lbl">Number</span><span class="stat-cell__val">#${escHTML(entry.Driver?.permanentNumber ?? '—')}</span></div>
+        <div class="stat-cell"><span class="stat-cell__lbl">Code</span><span class="stat-cell__val">${escHTML(entry.Driver?.code ?? '—')}</span></div>`;
+    } else {
+      id       = entry.Constructor?.constructorId ?? entry.position;
+      title    = entry.Constructor?.name ?? '—';
+      subtitle = entry.Constructor?.nationality ?? 'Constructor';
+      accent   = teamColour(title) ?? 'var(--team-default)';
+      statsHtml = `
+        <div class="stat-cell"><span class="stat-cell__lbl">Wins</span><span class="stat-cell__val">${escHTML(entry.wins ?? '0')}</span></div>
+        <div class="stat-cell"><span class="stat-cell__lbl">Share</span><span class="stat-cell__val">${pct}%</span></div>
+        <div class="stat-cell"><span class="stat-cell__lbl">Origin</span><span class="stat-cell__val">${escHTML(entry.Constructor?.nationality ?? '—')}</span></div>`;
+    }
+
+    const isFav = state.favorite && state.favorite.type === state.standingsMode && state.favorite.id === id;
 
     const li = document.createElement('li');
-    li.className = 'driver-item';
-    li.setAttribute('data-pos', escHTML(e.position));
+    li.className = `driver-item${isFav ? ' is-fav' : ''}`;
+    li.setAttribute('data-pos', escHTML(entry.position));
     li.style.setProperty('--accent', accent);
-    li.style.animationDelay = `${(i * 0.08).toFixed(2)}s`;
+    li.style.animationDelay = `${(Math.min(i, 10) * 0.05).toFixed(2)}s`;
 
     li.innerHTML = `
-      <span class="driver-pos">${escHTML(e.position)}</span>
-      <div class="driver-info">
-        <div class="driver-name">${escHTML(name)}</div>
-        <div class="driver-team">${escHTML(team)}</div>
+      <div class="driver-main-row">
+        <span class="driver-pos">${escHTML(entry.position)}</span>
+        <div class="driver-info">
+          <div class="driver-name">${escHTML(title)}</div>
+          <div class="driver-team">${escHTML(subtitle)}</div>
+        </div>
+        <button type="button" class="fav-star-btn${isFav ? ' active' : ''}" aria-label="Favorite ${escHTML(title)}" title="Highlight favorite">${isFav ? '★' : '☆'}</button>
+        <div class="driver-pts-col">
+          <span class="driver-pts-val">${escHTML(entry.points)}</span>
+          <span class="driver-pts-gap">${escHTML(gap)}</span>
+        </div>
       </div>
-      <div class="driver-pts-col">
-        <span class="driver-pts-val">${escHTML(e.points)}</span>
-        <span class="driver-pts-lbl">PTS</span>
-      </div>`;
+      <div class="pts-bar-track"><div class="pts-bar-fill" data-target="${pct}"></div></div>
+      <div class="driver-details">${statsHtml}</div>`;
+
+    // Tap row to expand stats
+    li.addEventListener('click', (e) => {
+      if (e.target.closest('.fav-star-btn')) return;
+      li.classList.toggle('expanded');
+    });
+
+    // Tap star to toggle favorite
+    const starBtn = li.querySelector('.fav-star-btn');
+    starBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isFav) {
+        saveFavorite(null);
+      } else {
+        saveFavorite({ type: state.standingsMode, id, name: title, color: accent });
+      }
+    });
 
     list.appendChild(li);
   });
 
   hide($('standings-skeleton'));
-  show($('standings-list'));
+  show(list);
+
+  // Trigger smooth width animation for points bars
+  requestAnimationFrame(() => {
+    list.querySelectorAll('.pts-bar-fill').forEach(bar => {
+      bar.style.width = `${bar.getAttribute('data-target')}%`;
+    });
+  });
+
+  if (source.length > 5 && toggleBtn) {
+    toggleBtn.textContent = state.showAllStandings
+      ? 'Show Top 5'
+      : `Show Full Grid (${source.length})`;
+    show(toggleBtn);
+  } else {
+    hide(toggleBtn);
+  }
 }
 
 /* ═══════════════════════════════════════════
-   Error Handlers
+   Render: Season Schedule Calendar
    ═══════════════════════════════════════════ */
-function onRaceError(msg) {
-  console.error('[F1 Pulse] Race fetch failed:', msg);
+function renderCalendar() {
+  const container = $('calendar-list');
+  if (!container) return;
+
+  if (!state.calendar.length) {
+    hide($('schedule-skeleton'));
+    show($('schedule-error'));
+    return;
+  }
+
+  hide($('schedule-error'));
+  container.innerHTML = '';
+
+  const now = Date.now();
+  const nextRound = state.isNextRace ? String(state.race?.round ?? '') : '';
+
+  const filtered = state.calendar.filter(r => {
+    const iso = normalizeToUTC(r.date, r.time);
+    const isPast = new Date(iso).getTime() + 2 * 3600 * 1000 < now;
+    if (state.scheduleFilter === 'upcoming')  return !isPast;
+    if (state.scheduleFilter === 'completed') return isPast;
+    return true;
+  });
+
+  filtered.forEach(r => {
+    const iso = normalizeToUTC(r.date, r.time);
+    const isPast = new Date(iso).getTime() + 2 * 3600 * 1000 < now;
+    const isNext = r.round === nextRound;
+    const hasSprint = Boolean(r.Sprint || r.SprintQualifying);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `cal-item${isNext ? ' is-next' : ''}${isPast ? ' is-past' : ''}`;
+    btn.innerHTML = `
+      <span class="cal-round">R${pad(r.round ?? 0)}</span>
+      <div class="cal-info">
+        <div class="cal-name">${escHTML(r.raceName)}</div>
+        <div class="cal-meta">${escHTML(r.Circuit?.Location?.country ?? '')} · ${escHTML(r.Circuit?.circuitName ?? '')}</div>
+      </div>
+      <div class="cal-right">
+        <span class="cal-date">${escHTML(formatShortDate(iso, r))}</span>
+        ${hasSprint ? '<span class="sprint-pill">SPRINT</span>' : ''}
+      </div>`;
+
+    btn.addEventListener('click', () => openRacePreviewDrawer(r));
+    container.appendChild(btn);
+  });
+
+  const season = state.calendar[0]?.season ?? '2026';
+  const eyebrow = $('schedule-season-eyebrow');
+  if (eyebrow) eyebrow.textContent = `${season} SEASON · ${state.calendar.length} ROUNDS`;
+
+  hide($('schedule-skeleton'));
+  show(container);
+}
+
+function openRacePreviewDrawer(race) {
+  $('drawer-eyebrow').textContent  = `ROUND ${pad(race.round ?? 0)} WEEKEND`;
+  $('drawer-title').textContent    = race.raceName ?? 'Grand Prix';
+  $('drawer-subtitle').textContent = `${race.Circuit?.circuitName ?? ''} · ${race.Circuit?.Location?.country ?? ''}`;
+
+  const body = $('drawer-body');
+  const { html } = buildSessionRows(race);
+  body.innerHTML = `<div class="session-schedule" style="margin-top:0;border-top:none;padding-top:0;">${html}</div>`;
+  openDrawer();
+}
+
+/* ═══════════════════════════════════════════
+   Drawer & Tab Navigation Controls
+   ═══════════════════════════════════════════ */
+function openDrawer() {
+  show($('drawer-backdrop'));
+  show($('app-drawer'));
+}
+
+function closeDrawer() {
+  hide($('drawer-backdrop'));
+  hide($('app-drawer'));
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+  document.querySelectorAll('.bottom-nav .nav-item').forEach(btn => {
+    const active = btn.getAttribute('data-tab') === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ═══════════════════════════════════════════
+   Animation 4: Pull-to-Refresh Telemetry Gesture
+   ═══════════════════════════════════════════ */
+function setupPullToRefresh() {
+  const ptrBar  = $('ptr-bar');
+  const ptrText = $('ptr-text');
+  if (!ptrBar) return;
+
+  let startY = 0;
+  let pulling = false;
+  let pullDist = 0;
+
+  window.addEventListener('touchstart', (e) => {
+    if (window.scrollY <= 2 && !ptrBar.classList.contains('refreshing')) {
+      startY = e.touches[0].clientY;
+      pulling = true;
+      pullDist = 0;
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchmove', (e) => {
+    if (!pulling) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy > 8 && window.scrollY <= 2) {
+      pullDist = Math.min(72, dy * 0.45);
+      ptrBar.style.height = `${pullDist}px`;
+      ptrBar.classList.add('visible');
+      if (ptrText) {
+        ptrText.textContent = pullDist >= 48 ? 'Release to sync telemetry' : 'Pull to refresh telemetry';
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener('touchend', () => {
+    if (!pulling) return;
+    pulling = false;
+
+    if (pullDist >= 48) {
+      ptrBar.style.height = '';
+      ptrBar.classList.add('refreshing');
+      if (ptrText) ptrText.textContent = 'Syncing telemetry…';
+
+      loadAllData({ bypassCache: true }).finally(() => {
+        setTimeout(() => {
+          ptrBar.classList.remove('refreshing', 'visible');
+          ptrBar.style.height = '';
+        }, 450);
+      });
+    } else {
+      ptrBar.classList.remove('visible');
+      ptrBar.style.height = '';
+    }
+  });
+}
+
+/* ═══════════════════════════════════════════
+   Data Fetchers
+   ═══════════════════════════════════════════ */
+async function loadRace(opts) {
+  try {
+    const { data } = await apiFetch(URLS.next, 'next', opts);
+    const races = data?.MRData?.RaceTable?.Races ?? [];
+    if (races.length > 0) { renderRace(races[0], true); return; }
+  } catch (e) { console.warn('[F1 Pulse] next.json failed:', e.message); }
+
+  try {
+    const { data } = await apiFetch(URLS.last, 'last', opts);
+    const races = data?.MRData?.RaceTable?.Races ?? [];
+    if (races.length > 0) { renderRace(races[0], false); return; }
+  } catch (e) { console.warn('[F1 Pulse] last.json failed:', e.message); }
+
   hide($('race-skeleton'));
   hide($('cd-skeleton'));
   show($('race-error'));
   setSyncStatus('offline', 'OFFLINE');
 }
 
-function onStandingsError(msg) {
-  console.error('[F1 Pulse] Standings fetch failed:', msg);
-  hide($('standings-skeleton'));
-  show($('standings-error'));
+async function loadLastResults(opts) {
+  try {
+    const { data } = await apiFetch(URLS.lastResults, 'lastResults', opts);
+    const races = data?.MRData?.RaceTable?.Races ?? [];
+    if (races.length > 0) renderPodium(races[0]);
+    else throw new Error('Empty results');
+  } catch (e) {
+    console.warn('[F1 Pulse] lastResults failed:', e.message);
+    hide($('podium-skeleton'));
+    show($('podium-error'));
+  }
 }
 
-/* ═══════════════════════════════════════════
-   Fetch: Race (next → fallback to last)
-   ═══════════════════════════════════════════ */
-async function loadRace() {
+async function loadDriverStandings(opts) {
+  try {
+    const { data } = await apiFetch(URLS.standings, 'driverStandings', opts);
+    const lists = data?.MRData?.StandingsTable?.StandingsLists ?? [];
+    state.drivers = lists[0]?.DriverStandings ?? [];
+  } catch (e) {
+    console.warn('[F1 Pulse] driverStandings failed:', e.message);
+  }
+}
+
+async function loadConstructorStandings(opts) {
+  try {
+    const { data } = await apiFetch(URLS.constructors, 'constructorStandings', opts);
+    const lists = data?.MRData?.StandingsTable?.StandingsLists ?? [];
+    state.constructors = lists[0]?.ConstructorStandings ?? [];
+  } catch (e) {
+    console.warn('[F1 Pulse] constructorStandings failed:', e.message);
+  }
+}
+
+async function loadCalendar(opts) {
+  try {
+    const { data } = await apiFetch(URLS.calendar, 'calendar', opts);
+    state.calendar = data?.MRData?.RaceTable?.Races ?? [];
+    renderCalendar();
+  } catch (e) {
+    console.warn('[F1 Pulse] calendar failed:', e.message);
+    hide($('schedule-skeleton'));
+    show($('schedule-error'));
+  }
+}
+
+function updateFooterTimestamp() {
+  const tz = getActiveTimeZone(state.race);
+  const tzCode = getTimeZoneCode(new Date(), tz);
+  const ts = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit', minute: '2-digit', hour12: true, timeZone: tz,
+  }).format(new Date());
+
+  const footerTs = $('footer-ts');
+  if (footerTs) {
+    footerTs.textContent = state.usedCache
+      ? `Cached · ${ts} ${tzCode}`
+      : `Updated ${ts} ${tzCode}`;
+    footerTs.title = `Active timezone: ${tz}`;
+  }
+}
+
+async function loadAllData(opts = {}) {
+  state.usedCache = false;
   setSyncStatus('connecting', 'SYNCING…');
 
-  // Try upcoming race
-  try {
-    const d     = await apiFetch(URLS.next);
-    const races = d?.MRData?.RaceTable?.Races ?? [];
-    if (races.length > 0) {
-      renderRace(races[0], true);
-      return;
-    }
-  } catch (e) {
-    console.warn('[F1 Pulse] next.json failed:', e.message);
-  }
+  await Promise.allSettled([
+    loadRace(opts),
+    loadLastResults(opts),
+    loadDriverStandings(opts),
+    loadConstructorStandings(opts),
+    loadCalendar(opts),
+  ]);
 
-  // Off-season fallback: show last race
-  try {
-    const d     = await apiFetch(URLS.last);
-    const races = d?.MRData?.RaceTable?.Races ?? [];
-    if (races.length > 0) {
-      renderRace(races[0], false);
-      return;
-    }
-  } catch (e) {
-    console.warn('[F1 Pulse] last.json failed:', e.message);
-  }
-
-  onRaceError('Both endpoints exhausted');
+  renderStandings();
+  updateFooterTimestamp();
 }
 
 /* ═══════════════════════════════════════════
-   Fetch: Standings
+   Event Wiring & Boot
    ═══════════════════════════════════════════ */
-async function loadStandings() {
-  try {
-    const d     = await apiFetch(URLS.standings);
-    const lists = d?.MRData?.StandingsTable?.StandingsLists ?? [];
-    if (!lists.length || !lists[0].DriverStandings?.length) throw new Error('Empty');
-    renderStandings(lists[0].DriverStandings);
-  } catch (e) {
-    onStandingsError(e.message);
-  }
-}
-
-/* ═══════════════════════════════════════════
-   Boot
-   ═══════════════════════════════════════════ */
-function init() {
-  Promise.allSettled([loadRace(), loadStandings()]).then(() => {
-    const tzCode = getTimeZoneCode(new Date(), USER_TZ);
-    const ts = new Intl.DateTimeFormat('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-      timeZone: USER_TZ,
-    }).format(new Date());
-
-    const footerTs = $('footer-ts');
-    if (footerTs) {
-      footerTs.textContent = `Updated ${ts} ${tzCode}`;
-      footerTs.title = `Your timezone: ${USER_TZ}`;
-    }
+function bindEvents() {
+  document.querySelectorAll('.bottom-nav .nav-item').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
   });
+
+  document.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.standingsMode = btn.getAttribute('data-mode');
+      state.showAllStandings = false;
+      document.querySelectorAll('.seg-btn').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      renderStandings();
+    });
+  });
+
+  $('standings-toggle-btn')?.addEventListener('click', () => {
+    state.showAllStandings = !state.showAllStandings;
+    renderStandings();
+  });
+
+  $('fav-clear-btn')?.addEventListener('click', () => saveFavorite(null));
+
+  document.querySelectorAll('#schedule-filters .filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.scheduleFilter = btn.getAttribute('data-filter');
+      document.querySelectorAll('#schedule-filters .filter-pill').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderCalendar();
+    });
+  });
+
+  document.querySelectorAll('.tz-switcher').forEach(btn => {
+    btn.addEventListener('click', cycleTimezoneMode);
+  });
+
+  $('open-results-btn')?.addEventListener('click', openResultsDrawer);
+  $('drawer-close')?.addEventListener('click', closeDrawer);
+  $('drawer-backdrop')?.addEventListener('click', closeDrawer);
+}
+
+function init() {
+  applyFavoriteTheme();
+  bindEvents();
+  setupPullToRefresh();
+  runLightsOutIntro();
+  loadAllData();
 }
 
 document.readyState === 'loading'
