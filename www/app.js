@@ -26,17 +26,19 @@
 const BASE       = 'https://api.jolpi.ca/ergast/f1';
 const HEADERS    = { 'Accept': 'application/json' };
 const TIMEOUT_MS = 12_000;
-const CACHE_KEY  = 'f1pulse_cache_v1';
-const FAV_KEY    = 'f1pulse_fav_v1';
-const TZ_KEY     = 'f1pulse_tz_mode_v1';
+const CACHE_KEY     = 'f1pulse_cache_v1';
+const FAV_KEY       = 'f1pulse_fav_v1';
+const TZ_KEY        = 'f1pulse_tz_mode_v1';
+const REMIND_KEY    = 'f1pulse_reminders_v1';
 
 const URLS = {
-  next:         `${BASE}/current/next.json`,
-  last:         `${BASE}/current/last.json`,
-  lastResults:  `${BASE}/current/last/results.json`,
-  standings:    `${BASE}/current/driverStandings.json`,
-  constructors: `${BASE}/current/constructorStandings.json`,
-  calendar:     `${BASE}/current.json`,
+  next:           `${BASE}/current/next.json`,
+  last:           `${BASE}/current/last.json`,
+  lastResults:    `${BASE}/current/last/results.json`,
+  lastQualifying: `${BASE}/current/last/qualifying.json`,
+  standings:      `${BASE}/current/driverStandings.json`,
+  constructors:   `${BASE}/current/constructorStandings.json`,
+  calendar:       `${BASE}/current.json`,
 };
 
 /* ═══════════════════════════════════════════
@@ -108,11 +110,15 @@ const state = {
   constructors: [],
   calendar: [],
   lastResultsRace: null,
+  lastQualifyingRace: null,
+  drawerResultsTab: 'race',
+  titleFightSeries: [],
   standingsMode: 'drivers',
   showAllStandings: false,
   scheduleFilter: 'all',
   tzMode: localStorage.getItem(TZ_KEY) || 'local', // 'local' | 'track' | 'utc'
   favorite: loadFavorite(),
+  reminders: loadReminders(),
   usedCache: false,
 };
 
@@ -202,6 +208,96 @@ function staggerAnimate(elements, { delayStep = 40, duration = 360, y = 12 } = {
       }
     );
   });
+}
+
+/* ═══════════════════════════════════════════
+   Feature 8: Haptic Feedback (Capacitor + Web)
+   ═══════════════════════════════════════════ */
+function triggerHaptic(style = 'LIGHT') {
+  try {
+    const haptics = window.Capacitor?.Plugins?.Haptics;
+    if (haptics?.impact) {
+      haptics.impact({ style });
+      return;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(style === 'HEAVY' ? 24 : style === 'MEDIUM' ? 16 : 10);
+    }
+  } catch {}
+}
+
+/* ═══════════════════════════════════════════
+   Feature 7: Reminders & Toast Notifications
+   ═══════════════════════════════════════════ */
+let _toastTimer = null;
+
+function showToast(msg) {
+  const el = $('app-toast');
+  if (!el) return;
+  el.textContent = msg;
+  show(el);
+  if (_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => hide(el), 2800);
+}
+
+function loadReminders() {
+  try {
+    return JSON.parse(localStorage.getItem(REMIND_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveReminders() {
+  try {
+    localStorage.setItem(REMIND_KEY, JSON.stringify(state.reminders));
+  } catch {}
+}
+
+async function toggleSessionReminder(key, label, isoStr) {
+  triggerHaptic('MEDIUM');
+  const existing = state.reminders[key];
+  const localNotifications = window.Capacitor?.Plugins?.LocalNotifications;
+
+  if (existing) {
+    delete state.reminders[key];
+    saveReminders();
+    if (localNotifications?.cancel) {
+      try { await localNotifications.cancel({ notifications: [{ id: existing.id }] }); } catch {}
+    }
+    showToast(`Reminder removed for ${label}`);
+    if (state.race) renderRace(state.race, state.isNextRace);
+    return;
+  }
+
+  const fireMs = new Date(isoStr).getTime() - 15 * 60 * 1000;
+  if (fireMs <= Date.now()) {
+    showToast(`${label} starts in less than 15m`);
+    return;
+  }
+
+  const notifId = Math.abs(key.split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0)) % 999999;
+
+  if (localNotifications?.schedule) {
+    try {
+      await localNotifications.requestPermissions();
+      await localNotifications.schedule({
+        notifications: [{
+          id: notifId,
+          title: `F1 Pulse · ${label} in 15m`,
+          body: `${state.race?.raceName ?? 'Session'} starts in 15 minutes!`,
+          schedule: { at: new Date(fireMs) },
+        }],
+      });
+    } catch {}
+  } else if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch {}
+  }
+
+  state.reminders[key] = { id: notifId, label, isoStr };
+  saveReminders();
+  showToast(`Reminder set · 15m before ${label}`);
+  if (state.race) renderRace(state.race, state.isNextRace);
 }
 
 /* ═══════════════════════════════════════════
@@ -406,6 +502,7 @@ function runLightsOutIntro() {
   setTimeout(() => {
     pods.forEach(pod => pod.classList.remove('on'));
     if (caption) caption.textContent = 'LIGHTS OUT AND AWAY WE GO!';
+    triggerHaptic('MEDIUM');
   }, 1620);
 
   setTimeout(dismiss, 2050);
@@ -532,12 +629,15 @@ function buildSessionRows(race) {
     if (isLive) anyLive = true;
 
     sessionList.push({
+      key: `${race.round ?? 'r'}_${label}`,
       label,
+      iso,
       startMs,
       isRace,
       isPast,
       isLive,
       pct,
+      remindable: (label === 'Qualifying' || label === 'Grand Prix') && !isPast && !isLive,
       localStr: formatSessionDateTime(iso, race),
     });
   });
@@ -552,6 +652,10 @@ function buildSessionRows(race) {
     if (s.isLive) rowClass += ' session-row--live';
 
     const liveBadge = s.isLive ? '<span class="session-live-pill">LIVE NOW</span>' : '';
+    const isReminded = Boolean(state.reminders[s.key]);
+    const remindBtn = s.remindable
+      ? `<button type="button" class="remind-btn${isReminded ? ' active' : ''}" data-rkey="${escHTML(s.key)}" data-rlabel="${escHTML(s.label)}" data-riso="${escHTML(s.iso)}" title="${isReminded ? 'Cancel reminder' : 'Remind 15m before'}">🔔</button>`
+      : '';
     const progressBar = s.isLive
       ? `<div class="session-progress" aria-label="Session progress ${s.pct}%">
            <div class="session-progress__fill" style="width:${s.pct}%"></div>
@@ -565,7 +669,10 @@ function buildSessionRows(race) {
             <span class="session-label">${escHTML(s.label)}</span>
             ${liveBadge}
           </div>
-          <span class="session-time">${escHTML(s.localStr)}</span>
+          <div class="session-actions">
+            <span class="session-time">${escHTML(s.localStr)}</span>
+            ${remindBtn}
+          </div>
         </div>
         ${progressBar}
       </div>`;
@@ -593,7 +700,19 @@ function renderRace(race, isNext) {
 
   const schedEl = $('session-schedule');
   const { html, anyLive } = buildSessionRows(race);
-  if (schedEl) schedEl.innerHTML = html;
+  if (schedEl) {
+    schedEl.innerHTML = html;
+    schedEl.querySelectorAll('.remind-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSessionReminder(
+          btn.getAttribute('data-rkey'),
+          btn.getAttribute('data-rlabel'),
+          btn.getAttribute('data-riso')
+        );
+      });
+    });
+  }
 
   hide($('race-skeleton'));
   hide($('race-error'));
@@ -687,40 +806,112 @@ function openResultsDrawer() {
   const race = state.lastResultsRace;
   if (!race) return;
 
-  const results = race.Results ?? [];
-  $('drawer-eyebrow').textContent = `ROUND ${pad(race.round ?? 0)} CLASSIFICATION`;
-  $('drawer-title').textContent   = race.raceName ?? 'Race Results';
+  $('drawer-eyebrow').textContent  = `ROUND ${pad(race.round ?? 0)} CLASSIFICATION`;
+  $('drawer-title').textContent    = race.raceName ?? 'Race Results';
   $('drawer-subtitle').textContent = `${race.Circuit?.circuitName ?? ''} · ${formatLongDate(normalizeToUTC(race.date, race.time), race)}`;
 
+  renderDrawerResultsContent();
+  openDrawer();
+}
+
+function renderDrawerResultsContent() {
+  const race = state.lastResultsRace;
+  const qualiRace = state.lastQualifyingRace;
   const body = $('drawer-body');
+  if (!body || !race) return;
+
   body.innerHTML = '';
 
-  results.forEach(r => {
-    const accent = teamColour(r.Constructor?.name) ?? 'var(--team-default)';
-    const name   = `${r.Driver?.givenName ?? ''} ${r.Driver?.familyName ?? ''}`.trim();
-    const team   = r.Constructor?.name ?? '—';
-    const time   = r.Time?.time ?? r.status ?? '—';
-    const pts    = Number(r.points) > 0 ? `+${r.points} pts` : '0 pts';
-    const hasFL  = r.FastestLap?.rank === '1';
+  // Race | Qualifying toggle inside drawer
+  if (qualiRace?.QualifyingResults?.length) {
+    const seg = document.createElement('div');
+    seg.className = 'seg-control';
+    seg.style.marginBottom = '8px';
+    seg.innerHTML = `
+      <span class="seg-indicator" id="drawer-seg-ind"></span>
+      <button type="button" class="seg-btn${state.drawerResultsTab === 'race' ? ' active' : ''}" data-dtab="race">Race</button>
+      <button type="button" class="seg-btn${state.drawerResultsTab === 'quali' ? ' active' : ''}" data-dtab="quali">Qualifying</button>`;
+    body.appendChild(seg);
 
-    const div = document.createElement('div');
-    div.className = 'result-row';
-    div.style.borderLeft = `3px solid ${accent}`;
-    div.innerHTML = `
-      <span class="result-pos">${escHTML(r.position)}</span>
-      <div class="result-info">
-        <div class="result-name">${escHTML(name)}${hasFL ? '<span class="fl-badge">FL</span>' : ''}</div>
-        <div class="result-team">${escHTML(team)} · Grid P${escHTML(r.grid ?? '—')}</div>
-      </div>
-      <div class="result-meta">
-        <div>${escHTML(time)}</div>
-        <div>${escHTML(pts)}</div>
-      </div>`;
-    body.appendChild(div);
-  });
+    seg.querySelectorAll('.seg-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        triggerHaptic('LIGHT');
+        state.drawerResultsTab = b.getAttribute('data-dtab');
+        renderDrawerResultsContent();
+      });
+    });
+    requestAnimationFrame(() => {
+      moveSlidingIndicator(seg, seg.querySelector('#drawer-seg-ind'), seg.querySelector('.seg-btn.active'));
+    });
+  }
 
-  openDrawer();
-  staggerAnimate(Array.from(body.children), { delayStep: 26, duration: 320, y: 10 });
+  const rowsWrap = document.createElement('div');
+  rowsWrap.style.display = 'flex';
+  rowsWrap.style.flexDirection = 'column';
+  rowsWrap.style.gap = '8px';
+
+  if (state.drawerResultsTab === 'quali' && qualiRace?.QualifyingResults?.length) {
+    qualiRace.QualifyingResults.forEach(q => {
+      const accent = teamColour(q.Constructor?.name) ?? 'var(--team-default)';
+      const name   = `${q.Driver?.givenName ?? ''} ${q.Driver?.familyName ?? ''}`.trim();
+      const team   = q.Constructor?.name ?? '—';
+      const best   = q.Q3 || q.Q2 || q.Q1 || 'No Time';
+
+      const div = document.createElement('div');
+      div.className = 'result-row';
+      div.style.borderLeft = `3px solid ${accent}`;
+      div.innerHTML = `
+        <span class="result-pos">${escHTML(q.position)}</span>
+        <div class="result-info">
+          <div class="result-name">${escHTML(name)}</div>
+          <div class="result-team">${escHTML(team)}</div>
+          <div class="quali-times">
+            ${q.Q1 ? `<span class="quali-q">Q1 ${escHTML(q.Q1)}</span>` : ''}
+            ${q.Q2 ? `<span class="quali-q">Q2 ${escHTML(q.Q2)}</span>` : ''}
+            ${q.Q3 ? `<span class="quali-q">Q3 ${escHTML(q.Q3)}</span>` : ''}
+          </div>
+        </div>
+        <div class="result-meta"><div>${escHTML(best)}</div></div>`;
+      rowsWrap.appendChild(div);
+    });
+  } else {
+    (race.Results ?? []).forEach(r => {
+      const accent = teamColour(r.Constructor?.name) ?? 'var(--team-default)';
+      const name   = `${r.Driver?.givenName ?? ''} ${r.Driver?.familyName ?? ''}`.trim();
+      const team   = r.Constructor?.name ?? '—';
+      const time   = r.Time?.time ?? r.status ?? '—';
+      const pts    = Number(r.points) > 0 ? `+${r.points} pts` : '0 pts';
+      const hasFL  = r.FastestLap?.rank === '1';
+
+      const gridPos = Number(r.grid);
+      const finPos  = Number(r.position);
+      let deltaHtml = '';
+      if (gridPos > 0 && finPos > 0) {
+        const diff = gridPos - finPos;
+        if (diff > 0) deltaHtml = `<span class="delta-badge up">▲ +${diff}</span>`;
+        else if (diff < 0) deltaHtml = `<span class="delta-badge down">▼ ${diff}</span>`;
+        else deltaHtml = `<span class="delta-badge same">—</span>`;
+      }
+
+      const div = document.createElement('div');
+      div.className = 'result-row';
+      div.style.borderLeft = `3px solid ${accent}`;
+      div.innerHTML = `
+        <span class="result-pos">${escHTML(r.position)}</span>
+        <div class="result-info">
+          <div class="result-name">${escHTML(name)}${hasFL ? '<span class="fl-badge">FL</span>' : ''}${deltaHtml}</div>
+          <div class="result-team">${escHTML(team)} · Grid P${escHTML(r.grid ?? '—')}</div>
+        </div>
+        <div class="result-meta">
+          <div>${escHTML(time)}</div>
+          <div>${escHTML(pts)}</div>
+        </div>`;
+      rowsWrap.appendChild(div);
+    });
+  }
+
+  body.appendChild(rowsWrap);
+  staggerAnimate(Array.from(rowsWrap.children), { delayStep: 22, duration: 300, y: 10 });
 }
 
 /* ═══════════════════════════════════════════
@@ -757,22 +948,25 @@ function renderStandings() {
     const gap = i === 0 && entry.position === '1' ? 'LEADER' : `-${p1Pts - pts} pts`;
     const pct = Math.min(100, Math.max(4, Math.round((pts / p1Pts) * 100)));
 
-    let id, title, subtitle, accent, statsHtml;
+    let id, title, subtitle, accent, statsHtml, h2hBtnHtml = '', constructorId = '';
 
     if (isDrivers) {
-      id       = entry.Driver?.driverId ?? entry.position;
-      title    = `${entry.Driver?.givenName ?? ''} ${entry.Driver?.familyName ?? ''}`.trim();
-      subtitle = entry.Constructors?.[0]?.name ?? '—';
-      accent   = teamColour(subtitle) ?? 'var(--team-default)';
+      id            = entry.Driver?.driverId ?? entry.position;
+      title         = `${entry.Driver?.givenName ?? ''} ${entry.Driver?.familyName ?? ''}`.trim();
+      subtitle      = entry.Constructors?.[0]?.name ?? '—';
+      constructorId = entry.Constructors?.[0]?.constructorId ?? '';
+      accent        = teamColour(subtitle) ?? 'var(--team-default)';
       statsHtml = `
         <div class="stat-cell"><span class="stat-cell__lbl">Wins</span><span class="stat-cell__val">${escHTML(entry.wins ?? '0')}</span></div>
         <div class="stat-cell"><span class="stat-cell__lbl">Number</span><span class="stat-cell__val">#${escHTML(entry.Driver?.permanentNumber ?? '—')}</span></div>
         <div class="stat-cell"><span class="stat-cell__lbl">Code</span><span class="stat-cell__val">${escHTML(entry.Driver?.code ?? '—')}</span></div>`;
     } else {
-      id       = entry.Constructor?.constructorId ?? entry.position;
-      title    = entry.Constructor?.name ?? '—';
-      subtitle = entry.Constructor?.nationality ?? 'Constructor';
-      accent   = teamColour(title) ?? 'var(--team-default)';
+      id            = entry.Constructor?.constructorId ?? entry.position;
+      constructorId = id;
+      title         = entry.Constructor?.name ?? '—';
+      subtitle      = entry.Constructor?.nationality ?? 'Constructor';
+      accent        = teamColour(title) ?? 'var(--team-default)';
+      h2hBtnHtml    = `<button type="button" class="h2h-btn" data-cid="${escHTML(id)}" data-cname="${escHTML(title)}" title="Compare teammates">H2H</button>`;
       statsHtml = `
         <div class="stat-cell"><span class="stat-cell__lbl">Wins</span><span class="stat-cell__val">${escHTML(entry.wins ?? '0')}</span></div>
         <div class="stat-cell"><span class="stat-cell__lbl">Share</span><span class="stat-cell__val">${pct}%</span></div>
@@ -794,6 +988,7 @@ function renderStandings() {
           <div class="driver-name">${escHTML(title)}</div>
           <div class="driver-team">${escHTML(subtitle)}</div>
         </div>
+        ${h2hBtnHtml}
         <button type="button" class="fav-star-btn${isFav ? ' active' : ''}" aria-label="Favorite ${escHTML(title)}" title="Highlight favorite">${isFav ? '★' : '☆'}</button>
         <div class="driver-pts-col">
           <span class="driver-pts-val">${escHTML(entry.points)}</span>
@@ -805,14 +1000,26 @@ function renderStandings() {
 
     // Tap row to expand stats
     li.addEventListener('click', (e) => {
-      if (e.target.closest('.fav-star-btn')) return;
+      if (e.target.closest('.fav-star-btn') || e.target.closest('.h2h-btn')) return;
+      triggerHaptic('LIGHT');
       li.classList.toggle('expanded');
     });
+
+    // Tap H2H button
+    const h2hBtn = li.querySelector('.h2h-btn');
+    if (h2hBtn) {
+      h2hBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerHaptic('LIGHT');
+        openTeammateH2H(h2hBtn.getAttribute('data-cid'), h2hBtn.getAttribute('data-cname'));
+      });
+    }
 
     // Tap star to toggle favorite
     const starBtn = li.querySelector('.fav-star-btn');
     starBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      triggerHaptic('MEDIUM');
       if (isFav) {
         saveFavorite(null);
       } else {
@@ -845,6 +1052,151 @@ function renderStandings() {
   } else {
     hide(toggleBtn);
   }
+}
+
+function openTeammateH2H(constructorId, constructorName) {
+  const mates = state.drivers.filter(d => d.Constructors?.[0]?.constructorId === constructorId);
+  if (mates.length < 2) {
+    showToast(`Not enough teammate data for ${constructorName}`);
+    return;
+  }
+
+  const a = mates[0];
+  const b = mates[1];
+  const accent = teamColour(constructorName) ?? '#38BDF8';
+  const ptsA = Number(a.points ?? 0);
+  const ptsB = Number(b.points ?? 0);
+  const total = Math.max(1, ptsA + ptsB);
+  const pctA = Math.round((ptsA / total) * 100);
+  const pctB = 100 - pctA;
+
+  $('drawer-eyebrow').textContent  = 'TEAMMATE HEAD-TO-HEAD';
+  $('drawer-title').textContent    = constructorName;
+  $('drawer-subtitle').textContent = `Season Championship Comparison · ${total} Combined Pts`;
+
+  const body = $('drawer-body');
+  body.innerHTML = `
+    <div class="h2h-split-bar">
+      <div class="h2h-split-a" style="width:${pctA}%;background:${accent}"></div>
+      <div class="h2h-split-b" style="width:${pctB}%;background:${accent}"></div>
+    </div>
+    <div class="h2h-grid">
+      <div class="h2h-card" style="border-top:2px solid ${accent}">
+        <div class="h2h-name">${escHTML(a.Driver?.givenName ?? '')} ${escHTML(a.Driver?.familyName ?? '')}</div>
+        <div class="h2h-stat"><span>Position</span><strong>P${escHTML(a.position)}</strong></div>
+        <div class="h2h-stat"><span>Points</span><strong>${escHTML(a.points)} (${pctA}%)</strong></div>
+        <div class="h2h-stat"><span>Wins</span><strong>${escHTML(a.wins ?? '0')}</strong></div>
+        <div class="h2h-stat"><span>Number</span><strong>#${escHTML(a.Driver?.permanentNumber ?? '—')}</strong></div>
+      </div>
+      <div class="h2h-card" style="border-top:2px solid ${accent}">
+        <div class="h2h-name">${escHTML(b.Driver?.givenName ?? '')} ${escHTML(b.Driver?.familyName ?? '')}</div>
+        <div class="h2h-stat"><span>Position</span><strong>P${escHTML(b.position)}</strong></div>
+        <div class="h2h-stat"><span>Points</span><strong>${escHTML(b.points)} (${pctB}%)</strong></div>
+        <div class="h2h-stat"><span>Wins</span><strong>${escHTML(b.wins ?? '0')}</strong></div>
+        <div class="h2h-stat"><span>Number</span><strong>#${escHTML(b.Driver?.permanentNumber ?? '—')}</strong></div>
+      </div>
+    </div>`;
+
+  openDrawer();
+  staggerAnimate(Array.from(body.querySelectorAll('.h2h-card')), { delayStep: 60, duration: 340, y: 12 });
+}
+
+/* ═══════════════════════════════════════════
+   Feature 3: Championship Title Fight SVG Chart
+   ═══════════════════════════════════════════ */
+async function loadTitleFight(opts) {
+  if (!state.drivers.length) return;
+  const top4 = state.drivers.slice(0, 4);
+  const topIds = top4.map(d => d.Driver?.driverId);
+  const maxRound = Math.max(1, state.calendar.length || 22);
+
+  // Sample up to 5 checkpoints across the season
+  const rawRounds = [1, Math.round(maxRound * 0.25), Math.round(maxRound * 0.5), Math.round(maxRound * 0.75), maxRound];
+  const checkpoints = [...new Set(rawRounds.filter(r => r >= 1 && r <= maxRound))].sort((a, b) => a - b);
+
+  try {
+    const responses = await Promise.allSettled(
+      checkpoints.map(r => apiFetch(`${BASE}/current/${r}/driverStandings.json`, `tf_r${r}`, opts))
+    );
+
+    const pointsMatrix = topIds.map(() => []);
+    const validRounds = [];
+
+    responses.forEach((res, idx) => {
+      if (res.status !== 'fulfilled') return;
+      const list = res.value?.data?.MRData?.StandingsTable?.StandingsLists?.[0];
+      if (!list?.DriverStandings?.length) return;
+      validRounds.push(Number(list.round || checkpoints[idx]));
+      topIds.forEach((did, dIdx) => {
+        const found = list.DriverStandings.find(x => x.Driver?.driverId === did);
+        pointsMatrix[dIdx].push(Number(found?.points ?? 0));
+      });
+    });
+
+    if (validRounds.length < 2) return;
+
+    state.titleFightSeries = top4.map((d, i) => ({
+      code: d.Driver?.code || d.Driver?.familyName?.slice(0, 3).toUpperCase() || `P${i + 1}`,
+      color: teamColour(d.Constructors?.[0]?.name) ?? '#94A3B8',
+      points: pointsMatrix[i],
+      rounds: validRounds,
+    }));
+
+    renderTitleFightChart();
+  } catch (e) {
+    console.warn('[F1 Pulse] Title fight chart failed:', e.message);
+  }
+}
+
+function renderTitleFightChart() {
+  const card = $('title-fight-card');
+  const chartEl = $('title-fight-chart');
+  const legendEl = $('title-fight-legend');
+  if (!card || !chartEl || !legendEl || !state.titleFightSeries.length) return;
+
+  const series = state.titleFightSeries;
+  const W = 320;
+  const H = 125;
+  const padX = 10;
+  const padY = 12;
+
+  const maxPts = Math.max(10, ...series.flatMap(s => s.points));
+  const roundsCount = series[0].rounds.length;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+  // Subtle horizontal grid lines
+  [0.25, 0.5, 0.75, 1].forEach(frac => {
+    const y = padY + (H - padY * 2) * (1 - frac);
+    svg += `<line x1="${padX}" y1="${y.toFixed(1)}" x2="${W - padX}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />`;
+  });
+
+  series.forEach((s, sIdx) => {
+    const coords = s.points.map((pts, i) => {
+      const x = padX + (i / Math.max(1, roundsCount - 1)) * (W - padX * 2);
+      const y = padY + (1 - pts / maxPts) * (H - padY * 2);
+      return [x.toFixed(1), y.toFixed(1)];
+    });
+    const dAttr = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0]},${pt[1]}`).join(' ');
+    svg += `<path class="tf-line" d="${dAttr}" stroke="${s.color}" style="animation-delay:${(sIdx * 0.12).toFixed(2)}s" />`;
+    const last = coords[coords.length - 1];
+    svg += `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${s.color}" />`;
+  });
+
+  svg += `</svg>`;
+  chartEl.innerHTML = svg;
+
+  legendEl.innerHTML = series.map(s => {
+    const latest = s.points[s.points.length - 1] ?? 0;
+    return `<span class="tf-pill"><span class="tf-dot" style="background:${s.color}"></span>${escHTML(s.code)} · ${latest}</span>`;
+  }).join('');
+
+  const roundsPill = $('title-fight-rounds');
+  if (roundsPill) {
+    const rList = series[0].rounds;
+    roundsPill.textContent = `R${rList[0]} → R${rList[rList.length - 1]}`;
+  }
+
+  show(card);
 }
 
 /* ═══════════════════════════════════════════
@@ -949,6 +1301,7 @@ const TAB_ORDER = ['pulse', 'standings', 'schedule'];
 let _currentTabIdx = 0;
 
 function switchTab(tabName) {
+  triggerHaptic('LIGHT');
   const nextIdx = Math.max(0, TAB_ORDER.indexOf(tabName));
   const dirClass = nextIdx > _currentTabIdx ? 'from-right' : (nextIdx < _currentTabIdx ? 'from-left' : '');
   _currentTabIdx = nextIdx;
@@ -1007,6 +1360,7 @@ function setupPullToRefresh() {
     pulling = false;
 
     if (pullDist >= 48) {
+      triggerHaptic('MEDIUM');
       ptrBar.style.height = '';
       ptrBar.classList.add('refreshing');
       if (ptrText) ptrText.textContent = 'Syncing telemetry…';
@@ -1057,6 +1411,16 @@ async function loadLastResults(opts) {
     if ($('podium-race-name')) $('podium-race-name').textContent = 'Unavailable';
     hide($('podium-skeleton'));
     show($('podium-error'));
+  }
+}
+
+async function loadLastQualifying(opts) {
+  try {
+    const { data } = await apiFetch(URLS.lastQualifying, 'lastQualifying', opts);
+    const races = data?.MRData?.RaceTable?.Races ?? [];
+    if (races.length > 0) state.lastQualifyingRace = races[0];
+  } catch (e) {
+    console.warn('[F1 Pulse] lastQualifying failed:', e.message);
   }
 }
 
@@ -1115,12 +1479,14 @@ async function loadAllData(opts = {}) {
   await Promise.allSettled([
     loadRace(opts),
     loadLastResults(opts),
+    loadLastQualifying(opts),
     loadDriverStandings(opts),
     loadConstructorStandings(opts),
     loadCalendar(opts),
   ]);
 
   renderStandings();
+  loadTitleFight(opts);
   updateFooterTimestamp();
 }
 
