@@ -225,6 +225,19 @@
          ╚══════════════════════════════════════╝ -->
     <section class="tab-panel" id="tab-standings" role="tabpanel" aria-labelledby="nav-standings">
 
+      <!-- Championship Title Fight Chart -->
+      <section class="card title-fight-card hidden" id="title-fight-card" aria-label="Championship title fight chart">
+        <div class="title-fight__header">
+          <div>
+            <span class="section-eyebrow">SEASON PROGRESSION</span>
+            <h2 class="title-fight__title">TITLE FIGHT</h2>
+          </div>
+          <span class="race-round-pill" id="title-fight-rounds">TOP 4</span>
+        </div>
+        <div class="title-fight__chart" id="title-fight-chart"></div>
+        <div class="title-fight__legend" id="title-fight-legend"></div>
+      </section>
+
       <section class="card standings-card" aria-label="Championship standings">
         <div class="standings-card__header">
           <div class="standings-title-wrap">
@@ -358,6 +371,9 @@
     </div>
     <div class="drawer__body" id="drawer-body"></div>
   </aside>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="app-toast" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>
