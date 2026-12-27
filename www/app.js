@@ -801,7 +801,7 @@ function renderStandings() {
         </div>
       </div>
       <div class="pts-bar-track"><div class="pts-bar-fill" data-target="${pct}"></div></div>
-      <div class="driver-details">${statsHtml}</div>`;
+      <div class="driver-details-wrap"><div class="driver-details">${statsHtml}</div></div>`;
 
     // Tap row to expand stats
     li.addEventListener('click', (e) => {
@@ -923,18 +923,41 @@ function openRacePreviewDrawer(race) {
    Drawer & Tab Navigation Controls
    ═══════════════════════════════════════════ */
 function openDrawer() {
-  show($('drawer-backdrop'));
-  show($('app-drawer'));
+  const bd = $('drawer-backdrop');
+  const dr = $('app-drawer');
+  if (bd) bd.classList.remove('closing');
+  if (dr) dr.classList.remove('closing');
+  show(bd);
+  show(dr);
 }
 
 function closeDrawer() {
-  hide($('drawer-backdrop'));
-  hide($('app-drawer'));
+  const bd = $('drawer-backdrop');
+  const dr = $('app-drawer');
+  if (!dr || dr.classList.contains('hidden')) return;
+  if (bd) bd.classList.add('closing');
+  dr.classList.add('closing');
+  setTimeout(() => {
+    hide(bd);
+    hide(dr);
+    if (bd) bd.classList.remove('closing');
+    dr.classList.remove('closing');
+  }, 230);
 }
 
+const TAB_ORDER = ['pulse', 'standings', 'schedule'];
+let _currentTabIdx = 0;
+
 function switchTab(tabName) {
+  const nextIdx = Math.max(0, TAB_ORDER.indexOf(tabName));
+  const dirClass = nextIdx > _currentTabIdx ? 'from-right' : (nextIdx < _currentTabIdx ? 'from-left' : '');
+  _currentTabIdx = nextIdx;
+
   document.querySelectorAll('.tab-panel').forEach(p => {
-    p.classList.toggle('active', p.id === `tab-${tabName}`);
+    const isTarget = p.id === `tab-${tabName}`;
+    p.classList.remove('from-right', 'from-left');
+    p.classList.toggle('active', isTarget);
+    if (isTarget && dirClass) p.classList.add(dirClass);
   });
   document.querySelectorAll('.bottom-nav .nav-item').forEach(btn => {
     const active = btn.getAttribute('data-tab') === tabName;
