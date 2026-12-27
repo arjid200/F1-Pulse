@@ -21,7 +21,7 @@
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=JetBrains+Mono:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@115,600;115,700;125,700&family=JetBrains+Mono:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -231,7 +231,8 @@
             <span class="section-eyebrow">CHAMPIONSHIP</span>
             <span class="standings-title" id="standings-heading">DRIVER STANDINGS</span>
           </div>
-          <div class="seg-control" role="tablist" aria-label="Standings type">
+          <div class="seg-control" id="standings-seg" role="tablist" aria-label="Standings type">
+            <span class="seg-indicator" id="seg-indicator" aria-hidden="true"></span>
             <button type="button" class="seg-btn active" id="seg-drivers" data-mode="drivers" role="tab" aria-selected="true">Drivers</button>
             <button type="button" class="seg-btn" id="seg-constructors" data-mode="constructors" role="tab" aria-selected="false">Teams</button>
           </div>
@@ -281,6 +282,7 @@
         </div>
 
         <div class="filter-pills" id="schedule-filters">
+          <span class="filter-indicator" id="filter-indicator" aria-hidden="true"></span>
           <button type="button" class="filter-pill active" data-filter="all">All</button>
           <button type="button" class="filter-pill" data-filter="upcoming">Upcoming</button>
           <button type="button" class="filter-pill" data-filter="completed">Completed</button>
@@ -312,7 +314,8 @@
   </footer>
 
   <!-- ═══════════════════ BOTTOM NAVIGATION ═══════════════════ -->
-  <nav class="bottom-nav" role="tablist" aria-label="Main navigation">
+  <nav class="bottom-nav" id="bottom-nav" role="tablist" aria-label="Main navigation">
+    <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
     <button type="button" class="nav-item active" id="nav-pulse" data-tab="pulse" role="tab" aria-selected="true">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
