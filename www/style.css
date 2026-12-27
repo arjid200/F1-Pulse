@@ -32,7 +32,7 @@
 
   --blur: 20px;
 
-  --font-display: 'Syne', system-ui, sans-serif;
+  --font-display: 'Exo 2', system-ui, sans-serif;
   --font-mono:    'JetBrains Mono', 'Courier New', monospace;
   --font-body:    'Inter', system-ui, sans-serif;
 
@@ -154,9 +154,10 @@ body {
 
 .lights-brand__title {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.3rem;
-  letter-spacing: 4px;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 1.45rem;
+  letter-spacing: 1.5px;
   color: var(--text-primary);
 }
 
@@ -294,15 +295,15 @@ body {
 
 .header__badge {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 0.52rem;
-  letter-spacing: 2px;
+  font-weight: 700;
+  font-size: 0.54rem;
+  letter-spacing: 1.5px;
   color: #FFFFFF;
   background: var(--red);
   border-radius: 3px;
   padding: 2px 6px;
   text-transform: uppercase;
-  line-height: 1;
+  line-height: 1.05;
   white-space: nowrap;
   box-shadow: 0 0 10px rgba(255, 24, 1, 0.35);
 }
@@ -315,9 +316,10 @@ body {
 
 .header__app-name {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.35rem;
-  letter-spacing: 3px;
+  font-weight: 800;
+  font-style: italic;
+  font-size: 1.45rem;
+  letter-spacing: 1.5px;
   color: var(--text-primary);
   line-height: 1;
 }
@@ -395,16 +397,16 @@ body {
 
 .circuit-country {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 0.72rem;
-  letter-spacing: 2px;
+  font-weight: 700;
+  font-size: 0.74rem;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--red);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 140px;
-  line-height: 1;
+  max-width: 148px;
+  line-height: 1.1;
 }
 
 .circuit-name {
@@ -548,10 +550,10 @@ body {
 
 .race-card__name {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.5rem;
-  line-height: 1.1;
-  letter-spacing: -0.5px;
+  font-weight: 800;
+  font-size: 1.48rem;
+  line-height: 1.15;
+  letter-spacing: 0.3px;
   color: var(--text-primary);
   text-transform: uppercase;
   margin-bottom: 14px;
@@ -755,9 +757,9 @@ body {
   display: inline-block;
   font-family: var(--font-mono);
   font-weight: 800;
-  font-size: 2.65rem;
+  font-size: 2.35rem;
   line-height: 1;
-  letter-spacing: -2px;
+  letter-spacing: -1px;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 24px rgba(255,255,255,0.08);
@@ -967,8 +969,8 @@ body {
 
 .podium-driver__name {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 0.86rem;
+  font-weight: 700;
+  font-size: 0.88rem;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -1177,13 +1179,13 @@ body {
 
 .driver-name {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.92rem;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.1px;
 }
 
 .driver-team {
@@ -1414,8 +1416,8 @@ body {
 
 .cal-name {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 0.85rem;
+  font-weight: 700;
+  font-size: 0.86rem;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -1565,7 +1567,7 @@ body {
 
 .drawer__title {
   font-family: var(--font-display);
-  font-weight: 900;
+  font-weight: 800;
   font-size: 1.1rem;
   color: var(--text-primary);
   margin-top: 2px;
