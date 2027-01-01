@@ -30,6 +30,7 @@ const CACHE_KEY     = 'f1pulse_cache_v1';
 const FAV_KEY       = 'f1pulse_fav_v1';
 const TZ_KEY        = 'f1pulse_tz_mode_v1';
 const REMIND_KEY    = 'f1pulse_reminders_v1';
+const GLASS_KEY     = 'f1pulse_liquid_glass_v1';
 
 const URLS = {
   next:           `${BASE}/current/next.json`,
@@ -119,6 +120,7 @@ const state = {
   tzMode: localStorage.getItem(TZ_KEY) || 'local', // 'local' | 'track' | 'utc'
   favorite: loadFavorite(),
   reminders: loadReminders(),
+  liquidGlass: localStorage.getItem(GLASS_KEY) === '1',
   usedCache: false,
 };
 
@@ -464,6 +466,23 @@ function saveFavorite(fav) {
   } catch {}
   applyFavoriteTheme();
   renderStandings();
+}
+
+function applyLiquidGlass(enabled) {
+  if (document.body?.classList) {
+    document.body.classList.toggle('liquid-glass', Boolean(enabled));
+  }
+  const btn = $('glass-toggle');
+  if (btn) btn.setAttribute('aria-checked', String(Boolean(enabled)));
+  requestAnimationFrame(syncAllIndicators);
+}
+
+function toggleLiquidGlass() {
+  state.liquidGlass = !state.liquidGlass;
+  try { localStorage.setItem(GLASS_KEY, state.liquidGlass ? '1' : '0'); } catch {}
+  triggerHaptic('MEDIUM');
+  applyLiquidGlass(state.liquidGlass);
+  showToast(`Liquid Glass UI · ${state.liquidGlass ? 'ON' : 'OFF'}`);
 }
 
 function applyFavoriteTheme() {
@@ -1537,9 +1556,11 @@ function bindEvents() {
   $('open-results-btn')?.addEventListener('click', openResultsDrawer);
   $('drawer-close')?.addEventListener('click', closeDrawer);
   $('drawer-backdrop')?.addEventListener('click', closeDrawer);
+  $('glass-toggle')?.addEventListener('click', toggleLiquidGlass);
 }
 
 function init() {
+  applyLiquidGlass(state.liquidGlass);
   applyFavoriteTheme();
   bindEvents();
   setupPullToRefresh();
