@@ -2216,55 +2216,77 @@ body {
 }
 
 /* ════════════════════════════════════════════════════════════
-   APPLE LIQUID GLASS THEME (CLEAN DARK OBSIDIAN GLASS)
+   APPLE LIQUID GLASS THEME (GLOSSY REFRACTIVE LENS)
    ════════════════════════════════════════════════════════════ */
 body.liquid-glass {
-  background: #05070c;
-  transition: background 0.35s ease;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255, 24, 1, 0.28), transparent 42%),
+    radial-gradient(circle at 88% 24%, rgba(56, 189, 248, 0.26), transparent 44%),
+    radial-gradient(circle at 50% 78%, rgba(59, 130, 246, 0.24), transparent 50%),
+    #04060c;
+  transition: background 0.4s ease;
 }
 
 body.liquid-glass .glow--red {
-  width: 360px; height: 360px;
-  top: -60px; right: -80px;
-  opacity: 0.9;
-  filter: blur(70px);
+  width: 420px; height: 420px;
+  top: -40px; right: -70px;
+  background: rgba(255, 24, 1, 0.36);
+  filter: blur(75px);
 }
 
 body.liquid-glass .glow--cyan {
-  width: 340px; height: 340px;
-  bottom: 40px; left: -90px;
-  background: rgba(56, 189, 248, 0.18);
-  filter: blur(70px);
+  width: 390px; height: 390px;
+  bottom: 60px; left: -80px;
+  background: rgba(56, 189, 248, 0.30);
+  filter: blur(75px);
 }
 
-/* Dark Tinted Glass Header */
+/* Glossy Liquid Glass Header */
 body.liquid-glass .header {
-  background: rgba(10, 14, 24, 0.58);
-  backdrop-filter: blur(28px) saturate(170%);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(12, 18, 34, 0.45) 100%);
+  backdrop-filter: blur(34px) saturate(210%) contrast(1.05);
+  -webkit-backdrop-filter: blur(34px) saturate(210%) contrast(1.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 30px rgba(0, 0, 0, 0.38);
 }
 
-/* Dark Obsidian Glass Cards (high contrast, subtle specular rim) */
+/* Clear Glossy Liquid Glass Cards (diagonal catchlight + deep refraction) */
 body.liquid-glass .card,
 body.liquid-glass .lights-gantry {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065) 0%, rgba(12, 16, 28, 0.55) 100%);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 20px;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0.03) 36%,
+      rgba(10, 14, 26, 0.38) 70%,
+      rgba(255, 255, 255, 0.09) 100%
+    );
+  backdrop-filter: blur(32px) saturate(210%) contrast(1.06);
+  -webkit-backdrop-filter: blur(32px) saturate(210%) contrast(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 14px 36px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 18px 44px rgba(0, 0, 0, 0.45);
 }
 
 body.liquid-glass .countdown-card {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.075) 0%, rgba(14, 16, 26, 0.62) 100%);
-  border-color: rgba(255, 255, 255, 0.15);
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 24, 1, 0.07) 40%,
+      rgba(10, 14, 26, 0.40) 75%,
+      rgba(255, 255, 255, 0.10) 100%
+    );
+  border-color: rgba(255, 255, 255, 0.26);
 }
 
-/* Inner Rows — Clean & Crisp (no nested blur or harsh white lines) */
+/* Recessed Glass Wells for Inner Rows (keeps text razor-sharp) */
 body.liquid-glass .session-row,
 body.liquid-glass .driver-item,
 body.liquid-glass .podium-row,
@@ -2272,22 +2294,22 @@ body.liquid-glass .cal-item,
 body.liquid-glass .result-row,
 body.liquid-glass .h2h-card,
 body.liquid-glass .cd-local-time {
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: none;
+  background: rgba(6, 10, 20, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
 body.liquid-glass .driver-item[data-pos="1"] {
-  background: linear-gradient(90deg, rgba(255, 195, 0, 0.10) 0%, rgba(255, 255, 255, 0.03) 65%);
-  border-color: rgba(255, 195, 0, 0.24);
+  background: linear-gradient(90deg, rgba(255, 195, 0, 0.14) 0%, rgba(6, 10, 20, 0.34) 65%);
+  border-color: rgba(255, 208, 64, 0.34);
 }
 
 body.liquid-glass .session-row--race {
-  background: rgba(255, 24, 1, 0.09);
-  border-color: rgba(255, 24, 1, 0.26);
+  background: linear-gradient(90deg, rgba(255, 24, 1, 0.16) 0%, rgba(6, 10, 20, 0.34) 70%);
+  border-color: rgba(255, 75, 60, 0.34);
 }
 
-/* Subtle Glass Pills */
+/* Glossy Glass Pills & Controls */
 body.liquid-glass .chip,
 body.liquid-glass .race-round-pill,
 body.liquid-glass .header__sync,
@@ -2301,58 +2323,68 @@ body.liquid-glass .h2h-btn,
 body.liquid-glass .tf-pill,
 body.liquid-glass .cal-round,
 body.liquid-glass .mini-gantry {
-  background: rgba(255, 255, 255, 0.055);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border-color: rgba(255, 255, 255, 0.20);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 body.liquid-glass .seg-indicator,
 body.liquid-glass .filter-indicator,
 body.liquid-glass .nav-indicator {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.10));
+  border: 1px solid rgba(255, 255, 255, 0.40);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 body.liquid-glass .filter-pill.active,
 body.liquid-glass .nav-item.active {
   color: #FFFFFF;
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.45);
 }
 
-/* Floating Dark Glass Bottom Dock */
+/* Floating Apple Liquid Glass Bottom Dock */
 body.liquid-glass .bottom-nav {
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   width: calc(min(100%, 460px) - 24px);
   padding: 6px 10px;
-  border-radius: 24px;
-  background: rgba(14, 18, 30, 0.65);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 28px;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0.05) 45%,
+      rgba(12, 18, 34, 0.48) 100%
+    );
+  backdrop-filter: blur(36px) saturate(220%) contrast(1.06);
+  -webkit-backdrop-filter: blur(36px) saturate(220%) contrast(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    0 12px 32px rgba(0, 0, 0, 0.50);
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.30),
+    0 16px 40px rgba(0, 0, 0, 0.55);
 }
 
 body.liquid-glass .nav-indicator {
   top: 6px;
   height: calc(100% - 12px);
-  border-radius: 18px;
+  border-radius: 22px;
 }
 
-/* Glass Drawer & Toast */
+/* Glossy Glass Drawer & Toast */
 body.liquid-glass .drawer {
-  background: rgba(12, 16, 28, 0.78);
-  backdrop-filter: blur(32px) saturate(175%);
-  -webkit-backdrop-filter: blur(32px) saturate(175%);
-  border-color: rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 -16px 48px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(12, 17, 32, 0.72) 55%);
+  backdrop-filter: blur(38px) saturate(210%);
+  -webkit-backdrop-filter: blur(38px) saturate(210%);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 -16px 48px rgba(0, 0, 0, 0.6);
 }
 
 body.liquid-glass .toast {
-  background: rgba(18, 24, 40, 0.85);
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.18), rgba(14, 20, 36, 0.72));
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
